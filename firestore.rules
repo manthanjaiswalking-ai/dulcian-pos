@@ -40,14 +40,14 @@ service cloud.firestore {
     }
 
     function isStoreOwner(storeId) {
-      return isVerifiedSignedIn() &&
+      return isSignedIn() &&
         storeId == request.auth.uid &&
         exists(/databases/$(database)/documents/stores/$(storeId)) &&
         get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
     }
 
     function isStoreOwnerAfter(storeId) {
-      return isVerifiedSignedIn() &&
+      return isSignedIn() &&
         storeId == request.auth.uid &&
         existsAfter(/databases/$(database)/documents/stores/$(storeId)) &&
         getAfter(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
@@ -339,17 +339,17 @@ service cloud.firestore {
     // 4. STORE ROOT & SUBCOLLECTION RULES
     // =========================================================================
     match /stores/{storeId} {
-      allow get: if isVerifiedSignedIn() && isValidId(storeId) && storeId == request.auth.uid;
-      allow list: if isVerifiedSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(storeId) && storeId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
 
-      allow create: if isVerifiedSignedIn() &&
+      allow create: if isSignedIn() &&
         isValidId(storeId) &&
         storeId == request.auth.uid &&
         isValidStore(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedSignedIn() &&
+      allow update: if isSignedIn() &&
         isValidId(storeId) &&
         storeId == request.auth.uid &&
         isValidStore(incoming()) &&
@@ -360,17 +360,17 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'settings', 'ownerEmail', 'updatedAt'])
         );
 
-      allow delete: if isVerifiedSignedIn() &&
+      allow delete: if isSignedIn() &&
         isValidId(storeId) &&
         storeId == request.auth.uid &&
         existing().ownerId == request.auth.uid;
 
       // --- Categories ---
       match /categories/{categoryId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(categoryId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(categoryId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(categoryId) &&
           isValidCategory(incoming(), categoryId) &&
@@ -378,7 +378,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isStoreOwnerAfter(storeId);
 
-        allow update: if isVerifiedSignedIn() &&
+        allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(categoryId) &&
           isValidCategory(incoming(), categoryId) &&
@@ -391,15 +391,15 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'icon', 'sortOrder', 'parentId', 'updatedAt'])
           );
 
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(categoryId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(categoryId) && isStoreOwner(storeId);
       }
 
       // --- Products ---
       match /products/{productId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(productId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(productId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(productId) &&
           isValidProduct(incoming(), productId) &&
@@ -407,7 +407,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isStoreOwnerAfter(storeId);
 
-        allow update: if isVerifiedSignedIn() &&
+        allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(productId) &&
           isValidProduct(incoming(), productId) &&
@@ -427,15 +427,15 @@ service cloud.firestore {
             ])
           );
 
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(productId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(productId) && isStoreOwner(storeId);
       }
 
       // --- Invoices ---
       match /invoices/{invoiceId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(invoiceId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(invoiceId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(invoiceId) &&
           isValidInvoice(incoming(), invoiceId) &&
@@ -444,7 +444,7 @@ service cloud.firestore {
           isStoreOwnerAfter(storeId);
 
         // Terminal State Locking: Paid invoices cannot be modified (except admin override); pending credit invoices can settle to paid
-        allow update: if isVerifiedSignedIn() &&
+        allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(invoiceId) &&
           isValidInvoice(incoming(), invoiceId) &&
@@ -461,15 +461,15 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(invoiceId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(invoiceId) && isStoreOwner(storeId);
       }
 
       // --- Customers ---
       match /customers/{customerId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(customerId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(customerId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(customerId) &&
           isValidCustomer(incoming(), customerId) &&
@@ -477,7 +477,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isStoreOwnerAfter(storeId);
 
-        allow update: if isVerifiedSignedIn() &&
+        allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(customerId) &&
           isValidCustomer(incoming(), customerId) &&
@@ -500,15 +500,15 @@ service cloud.firestore {
             ])
           );
 
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(customerId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(customerId) && isStoreOwner(storeId);
       }
 
       // --- Customer Transactions ---
       match /customer_transactions/{transactionId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(transactionId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(transactionId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(transactionId) &&
           isValidCustomerTransaction(incoming(), transactionId) &&
@@ -517,15 +517,15 @@ service cloud.firestore {
           isStoreOwnerAfter(storeId);
 
         allow update: if false;
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(transactionId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(transactionId) && isStoreOwner(storeId);
       }
 
       // --- Expenses ---
       match /expenses/{expenseId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(expenseId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(expenseId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(expenseId) &&
           isValidExpense(incoming(), expenseId) &&
@@ -533,7 +533,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isStoreOwnerAfter(storeId);
 
-        allow update: if isVerifiedSignedIn() &&
+        allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(expenseId) &&
           isValidExpense(incoming(), expenseId) &&
@@ -548,15 +548,15 @@ service cloud.firestore {
             ])
           );
 
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(expenseId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(expenseId) && isStoreOwner(storeId);
       }
 
       // --- Suppliers ---
       match /suppliers/{supplierId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(supplierId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(supplierId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(supplierId) &&
           isValidSupplier(incoming(), supplierId) &&
@@ -564,7 +564,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isStoreOwnerAfter(storeId);
 
-        allow update: if isVerifiedSignedIn() &&
+        allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(supplierId) &&
           isValidSupplier(incoming(), supplierId) &&
@@ -580,15 +580,15 @@ service cloud.firestore {
             ])
           );
 
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(supplierId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(supplierId) && isStoreOwner(storeId);
       }
 
       // --- Purchase Orders ---
       match /purchases/{purchaseId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(purchaseId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(purchaseId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(purchaseId) &&
           isValidPurchaseOrder(incoming(), purchaseId) &&
@@ -597,7 +597,7 @@ service cloud.firestore {
           isStoreOwnerAfter(storeId);
 
         // Terminal State Locking: Paid purchase orders are locked; pending orders can transition to paid
-        allow update: if isVerifiedSignedIn() &&
+        allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(purchaseId) &&
           isValidPurchaseOrder(incoming(), purchaseId) &&
@@ -614,15 +614,15 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(purchaseId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(purchaseId) && isStoreOwner(storeId);
       }
 
       // --- Stock Adjustments ---
       match /stock_adjustments/{adjustmentId} {
-        allow get: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(adjustmentId) && isStoreOwner(storeId);
-        allow list: if isVerifiedSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(adjustmentId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
 
-        allow create: if isVerifiedSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(adjustmentId) &&
           isValidStockAdjustment(incoming(), adjustmentId) &&
@@ -631,7 +631,7 @@ service cloud.firestore {
           isStoreOwnerAfter(storeId);
 
         allow update: if false;
-        allow delete: if isVerifiedSignedIn() && isValidId(storeId) && isValidId(adjustmentId) && isStoreOwner(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(adjustmentId) && isStoreOwner(storeId);
       }
     }
   }

@@ -196,11 +196,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               {cloudUser ? (
                 <p className="text-xs text-[#718096] mt-0.5">
                   Connected as <strong className="text-[#18324A]">{cloudUser.email}</strong>
-                  {isSyncing ? ' · Syncing store data...' : ' · Live sync active'}. Sign in with this same Google account on every phone, tablet, or computer to share all bills, menu edits, customers, and stock in real time.
+                  {isSyncing ? ' · Syncing store data...' : ' · Live sync active'}. Sign in with this same store account on every phone, tablet, or computer to share all bills, menu edits, customers, and stock in real time.
                 </p>
               ) : (
                 <p className="text-xs text-[#718096] mt-0.5">
-                  Sign in with your Google account to sync every bill, menu change, stock update, and customer record live across all your devices.
+                  Sign in with your store account (Email &amp; Password on Android APK, or Google on Web) to sync every bill, menu change, stock update, and customer record live across all your devices.
                 </p>
               )}
             </div>
@@ -241,7 +241,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#55B5F0] hover:bg-[#3FA6E8] text-white font-bold text-xs shadow-xs cursor-pointer transition-all disabled:opacity-60"
               >
                 <LogIn className="w-4 h-4" />
-                <span>{authBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+                <span>{authBusy ? 'Opening...' : 'Sign In to Sync'}</span>
               </button>
             )}
           </div>

@@ -50,7 +50,7 @@ export const CloudSyncButton: React.FC<CloudSyncButtonProps> = ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign-in was cancelled.';
       if (!msg.includes('popup-closed-by-user') && !msg.includes('cancelled-popup-request')) {
-        setAuthError('Could not sign in with Google. Please allow popups and try again.');
+        setAuthError('Could not open sign-in. Please try again.');
       }
     } finally {
       setBusy(false);
@@ -79,7 +79,7 @@ export const CloudSyncButton: React.FC<CloudSyncButtonProps> = ({
           type="button"
           onClick={handleSignIn}
           disabled={busy}
-          title="Sign in with Google to sync bills & changes across all devices"
+          title="Sign in to sync bills & changes across all devices"
           className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#78C7F7] bg-[#F2F9FF] hover:bg-[#E6F4FE] text-[#18324A] text-xs font-bold transition-all cursor-pointer whitespace-nowrap disabled:opacity-60"
         >
           <LogIn className="w-3.5 h-3.5 text-[#55B5F0]" />
@@ -158,7 +158,7 @@ export const CloudSyncButton: React.FC<CloudSyncButtonProps> = ({
               <span>Multi-Device Live Sync Active</span>
             </div>
             <p className="text-[#718096] leading-relaxed">
-              Sign in with this same Google account on your phone, tablet, or computer to see every bill and menu change instantly.
+              Sign in with this same store account on your phone, tablet, or computer to see every bill and menu change instantly.
             </p>
           </div>
 

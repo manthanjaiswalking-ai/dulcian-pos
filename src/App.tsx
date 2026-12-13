@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth, signInWithGoogle, signOutFromCloud } from './firebase';
+import { auth, signOutFromCloud } from './firebase';
 import { db, DEFAULT_SETTINGS } from './db/indexedDB';
 import {
   ensureStoreInitialized,
@@ -47,6 +47,7 @@ import {
 } from './types';
 import { Navbar, NavTab } from './components/layout/Navbar';
 import { OfflineIndicator } from './components/layout/PWAInstallButton';
+import { CloudAuthModal } from './components/layout/CloudAuthModal';
 import { POSScreen } from './components/pos/POSScreen';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { MenuManagement } from './components/menu/MenuManagement';
@@ -66,6 +67,7 @@ export default function App() {
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<Error | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
   // Core Database State
   const [products, setProducts] = useState<Product[]>([]);
@@ -280,7 +282,7 @@ export default function App() {
   }, [authReady, uid, userEmail, readLocalSnapshot, syncRetryTick]);
 
   const handleCloudSignIn = async () => {
-    await signInWithGoogle();
+    setAuthModalOpen(true);
   };
 
   const handleCloudSignOut = async () => {
@@ -699,6 +701,10 @@ export default function App() {
           />
         )}
       </main>
+      <CloudAuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+      />
       <OfflineIndicator />
     </div>
   );
