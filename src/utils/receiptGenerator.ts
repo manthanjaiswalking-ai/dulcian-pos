@@ -36,8 +36,8 @@ export function getCartItemPriceBreakdown(item: CartItem): CartItemPriceBreakdow
   };
 }
 
-export const APP_LOGO_URL = '/assets/aistudio/5DCD2C6B-07AB-4F4B-B5F6-E878CDF18A9D_da1dd657.WEBP';
-export const INVOICE_BW_LOGO_URL = '/assets/dulcian-logo-bw.png';
+export const APP_LOGO_URL = './assets/aistudio/5DCD2C6B-07AB-4F4B-B5F6-E878CDF18A9D_da1dd657.WEBP';
+export const INVOICE_BW_LOGO_URL = './assets/dulcian-logo-bw.png';
 
 let cachedBwLogoDataUrl: string | null = null;
 
@@ -158,7 +158,9 @@ export function buildPrintableInvoiceHTML(
   const ptsBalance = invoice.loyaltyPointsBalanceAfter;
   const resolvedLogoSrc =
     logoDataUrl ||
-    (typeof window !== 'undefined' ? `${window.location.origin}${INVOICE_BW_LOGO_URL}` : INVOICE_BW_LOGO_URL);
+    (typeof window !== 'undefined'
+      ? new URL(INVOICE_BW_LOGO_URL, window.location.href).href
+      : INVOICE_BW_LOGO_URL);
 
   if (format === 'a4') {
     const rowsHtml = invoice.items

@@ -565,7 +565,7 @@ export default function App() {
       <div className="min-h-screen bg-white flex flex-col items-center justify-center text-[#18324A] p-4">
         <div className="w-20 h-20 rounded-2xl overflow-hidden bg-[#CFE6EE] border border-[#D9EDFC] flex items-center justify-center shadow-sm mb-3">
           <img
-            src="/assets/aistudio/5DCD2C6B-07AB-4F4B-B5F6-E878CDF18A9D_da1dd657.WEBP"
+            src="./assets/aistudio/5DCD2C6B-07AB-4F4B-B5F6-E878CDF18A9D_da1dd657.WEBP"
             alt="DULCIAN Logo"
             className="w-full h-full object-cover"
           />

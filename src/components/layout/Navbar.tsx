@@ -114,7 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center gap-3 shrink-0">
           <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#CFE6EE] border border-[#D9EDFC] flex items-center justify-center shadow-xs shrink-0">
             <img
-              src="/assets/aistudio/5DCD2C6B-07AB-4F4B-B5F6-E878CDF18A9D_da1dd657.WEBP"
+              src="./assets/aistudio/5DCD2C6B-07AB-4F4B-B5F6-E878CDF18A9D_da1dd657.WEBP"
               alt="DULCIAN Logo"
               className="w-full h-full object-cover"
               referrerPolicy="no-referrer"

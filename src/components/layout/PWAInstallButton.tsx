@@ -157,51 +157,56 @@ export const PWAInstallButton: React.FC = () => {
                       isIOS ? 'bg-[#F2F9FF] border-[#78C7F7]' : 'bg-white border-[#D9EDFC]'
                     }`}
                   >
-                    <span className="font-display font-bold text-sm text-[#18324A] block mb-1.5">
-                      On iPhone / iPad (Safari)
-                    </span>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-display font-bold text-sm text-[#18324A]">
+                        On iPhone / iPad (Safari)
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border border-[#D9EDFC] text-[#55B5F0]">
+                        Best for iOS
+                      </span>
+                    </div>
                     <ol className="list-decimal list-inside space-y-1 text-[#4A5568]">
                       <li>
-                        Open this app link in <strong>Safari</strong>.
+                        Open your permanent DULCIAN POS link in <strong>Safari</strong>.
                       </li>
                       <li>
                         Tap the <strong>Share</strong> icon in the bottom toolbar.
                       </li>
                       <li>
                         Scroll down and tap <strong>Add to Home Screen</strong>, then tap{' '}
-                        <strong>Add</strong>.
+                        <strong>Add</strong> for a full-screen offline iOS app that never expires.
                       </li>
                     </ol>
                   </div>
                 </>
               )}
 
-              {/* Build Standalone Android APK via Capacitor + GitHub Actions */}
+              {/* Build Standalone Android APK & iOS IPA via Capacitor + GitHub Actions */}
               <div className="p-3.5 rounded-xl bg-white border border-[#D9EDFC] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-display font-bold text-sm text-[#18324A]">
-                    Download Standalone .APK File
+                    Native Android (.APK) &amp; iOS (.IPA)
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#F2F9FF] border border-[#D9EDFC] text-[#55B5F0]">
                     Capacitor Ready
                   </span>
                 </div>
                 <p className="text-[11px] text-[#718096]">
-                  This project includes an automatic Android APK builder that bundles DULCIAN POS
-                  offline inside a real <strong className="text-[#18324A]">DULCIAN-POS.apk</strong>{' '}
-                  file:
+                  Your GitHub repository includes automatic Capacitor builders for{' '}
+                  <strong className="text-[#18324A]">DULCIAN-POS.apk</strong> (Android) and{' '}
+                  <strong className="text-[#18324A]">DULCIAN-POS-iOS.ipa</strong> (iOS):
                 </p>
                 <ol className="list-decimal list-inside space-y-1 text-[11px] text-[#4A5568]">
                   <li>
-                    In AI Studio, click <strong>Export to GitHub</strong> (push to a new GitHub
-                    repo).
+                    Push your latest update to GitHub and open the <strong>Actions</strong> tab.
                   </li>
                   <li>
-                    Open your GitHub repo and tap the <strong>Actions</strong> tab.
+                    For Android, download <strong>DULCIAN-POS-APK</strong> from{' '}
+                    <strong>Build DULCIAN POS Android APK</strong>.
                   </li>
                   <li>
-                    Open the <strong>Build DULCIAN POS Android APK</strong> run and download{' '}
-                    <strong>DULCIAN-POS-APK</strong> to install on any Android device.
+                    For iOS sideloading / Xcode, run <strong>Build DULCIAN POS iOS App (.ipa)</strong>{' '}
+                    and download <strong>DULCIAN-POS-iOS-IPA</strong>.
                   </li>
                 </ol>
               </div>

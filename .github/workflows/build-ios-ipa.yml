@@ -1,0 +1,91 @@
+name: Build DULCIAN POS iOS App (.ipa)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Generate and sync Capacitor iOS project
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Apply DULCIAN 1024x1024 iOS App Icon
+        run: |
+          ICON_SET="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          if [ -f "public/pwa-512x512.png" ] && [ -d "$ICON_SET" ]; then
+            TARGET_ICON="$(find "$ICON_SET" -name '*.png' -type f | head -n 1 || true)"
+            if [ -n "$TARGET_ICON" ]; then
+              sips -z 1024 1024 public/pwa-512x512.png --out "$TARGET_ICON"
+            else
+              sips -z 1024 1024 public/pwa-512x512.png --out "$ICON_SET/AppIcon-512@2x.png"
+            fi
+          fi
+
+      - name: Compile Unsigned iOS App Bundle
+        working-directory: ios/App
+        run: |
+          if [ -d "App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM="" \
+              build
+          else
+            xcodebuild \
+              -project App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM="" \
+              build
+          fi
+
+      - name: Package DULCIAN-POS-iOS.ipa
+        run: |
+          APP_PATH="$(find ios/App/build -name 'App.app' -type d | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "App.app bundle not found!"
+            exit 1
+          fi
+          mkdir -p release-ios/Payload
+          cp -R "$APP_PATH" release-ios/Payload/App.app
+          cd release-ios
+          zip -r -q DULCIAN-POS-iOS.ipa Payload
+
+      - name: Upload DULCIAN-POS-iOS.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: DULCIAN-POS-iOS-IPA
+          path: release-ios/DULCIAN-POS-iOS.ipa
+          retention-days: 90
