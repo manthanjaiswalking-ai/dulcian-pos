@@ -1,0 +1,6 @@
+{
+  "name": "DULCIAN POS - Food & Billing Manager",
+  "description": "Complete offline-first POS billing, inventory, customer ledger, expenses, and analytics platform for DULCIAN.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
