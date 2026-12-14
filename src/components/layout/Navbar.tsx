@@ -16,7 +16,8 @@ import {
   Volume2,
   VolumeX,
   WifiOff,
-  Wifi
+  Wifi,
+  MessageCircle
 } from 'lucide-react';
 import { posAudio } from '../../utils/audio';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -29,6 +30,7 @@ export type NavTab =
   | 'menu'
   | 'inventory'
   | 'customers'
+  | 'whatsapp'
   | 'expenses'
   | 'reports'
   | 'settings';
@@ -102,6 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'menu', label: 'Menu & Products', icon: UtensilsCrossed },
     { id: 'inventory', label: 'Inventory', icon: Boxes },
     { id: 'customers', label: 'Customers', icon: Users },
+    { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
     { id: 'expenses', label: 'Expenses', icon: Receipt },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: Settings }

@@ -443,22 +443,26 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isStoreOwnerAfter(storeId);
 
-        // Terminal State Locking: Paid invoices cannot be modified (except admin override); pending credit invoices can settle to paid
+        // Store owner can edit bill items, customer, discount, payment, or notes while keeping identity & audit fields immutable
         allow update: if isSignedIn() &&
           isValidId(storeId) &&
           isValidId(invoiceId) &&
           isValidInvoice(incoming(), invoiceId) &&
           incoming().ownerId == existing().ownerId &&
           incoming().id == existing().id &&
+          incoming().invoiceNumber == existing().invoiceNumber &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isStoreOwner(storeId) && (
             isAdmin() ||
-            (
-              existing().paymentStatus == 'pending' &&
-              incoming().paymentStatus == 'paid' &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'amountReceived', 'changeDue', 'updatedAt'])
-            )
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'orderType', 'customerName', 'customerPhone', 'customerId',
+              'items', 'subtotal', 'discountType', 'discountValue', 'totalDiscount',
+              'taxDetails', 'grandTotal', 'roundOff', 'paymentMethod', 'splitDetails',
+              'paymentStatus', 'amountReceived', 'changeDue', 'costTotal', 'profit',
+              'notes', 'loyaltyPointsRedeemed', 'loyaltyDiscount',
+              'loyaltyPointsEarned', 'loyaltyPointsBalanceAfter', 'updatedAt'
+            ])
           );
 
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(invoiceId) && isStoreOwner(storeId);

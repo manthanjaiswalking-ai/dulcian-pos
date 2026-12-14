@@ -11,6 +11,7 @@ import {
   ensureStoreInitialized,
   subscribeToStore,
   cloudCreateInvoice,
+  cloudUpdateInvoice,
   cloudDeleteInvoice,
   cloudDeleteAllInvoices,
   cloudUpsertProduct,
@@ -53,6 +54,7 @@ import { Dashboard } from './components/dashboard/Dashboard';
 import { MenuManagement } from './components/menu/MenuManagement';
 import { InventoryManagement } from './components/inventory/InventoryManagement';
 import { CustomerManagement } from './components/customers/CustomerManagement';
+import { WhatsAppBroadcast } from './components/whatsapp/WhatsAppBroadcast';
 import { ExpenseManagement } from './components/expenses/ExpenseManagement';
 import { ReportsScreen } from './components/reports/ReportsScreen';
 import { SettingsScreen } from './components/settings/SettingsScreen';
@@ -326,6 +328,15 @@ export default function App() {
       await cloudCreateInvoice(uid, invoice, products, customers);
     } else {
       await db.createInvoice(invoice);
+      await loadData();
+    }
+  };
+
+  const handleUpdateInvoice = async (previousInvoice: Invoice, updatedInvoice: Invoice) => {
+    if (uid) {
+      await cloudUpdateInvoice(uid, previousInvoice, updatedInvoice, products, customers);
+    } else {
+      await db.updateInvoice(previousInvoice, updatedInvoice);
       await loadData();
     }
   };
@@ -612,9 +623,11 @@ export default function App() {
           <Dashboard
             invoices={invoices}
             products={products}
+            categories={categories}
             settings={settings}
             onNavigateToPOS={() => setActiveTab('pos')}
             onNavigateToInventory={() => setActiveTab('inventory')}
+            onUpdateInvoice={handleUpdateInvoice}
             onDeleteInvoice={handleDeleteInvoice}
             onDeleteAllInvoices={handleDeleteAllInvoices}
           />
@@ -661,6 +674,13 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'whatsapp' && (
+          <WhatsAppBroadcast
+            customers={customers}
+            settings={settings}
+          />
+        )}
+
         {activeTab === 'expenses' && (
           <ExpenseManagement
             expenses={expenses}
@@ -678,6 +698,7 @@ export default function App() {
             categories={categories}
             expenses={expenses}
             settings={settings}
+            onUpdateInvoice={handleUpdateInvoice}
           />
         )}
 

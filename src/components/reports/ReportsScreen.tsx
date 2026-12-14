@@ -18,7 +18,9 @@ import {
   CreditCard,
   QrCode,
   IndianRupee,
-  Sparkles
+  Sparkles,
+  Edit3,
+  X
 } from 'lucide-react';
 import {
   Invoice,
@@ -28,7 +30,16 @@ import {
   BusinessSettings
 } from '../../types';
 import { formatCurrency, formatDateTime, formatOrderTypeLabel } from '../../utils/receiptGenerator';
+import {
+  toLocalDateKey,
+  getTodayLocalDateKey,
+  getDaysAgoLocalDateKey,
+  isWithinDateRange,
+  formatShortDateLabel
+} from '../../utils/dateFilter';
 import { exportSalesReportCSV } from '../../utils/csvExport';
+import { InvoiceModal } from '../pos/InvoiceModal';
+import { EditBillModal } from '../dashboard/EditBillModal';
 import { posAudio } from '../../utils/audio';
 
 interface ReportsScreenProps {
@@ -37,6 +48,7 @@ interface ReportsScreenProps {
   categories: Category[];
   expenses: Expense[];
   settings: BusinessSettings;
+  onUpdateInvoice: (previousInvoice: Invoice, updatedInvoice: Invoice) => Promise<void>;
 }
 
 export const ReportsScreen: React.FC<ReportsScreenProps> = ({
@@ -44,30 +56,42 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   products,
   categories,
   expenses,
-  settings
+  settings,
+  onUpdateInvoice
 }) => {
-  const [dateRange, setDateRange] = useState<'today' | 'week' | 'month' | 'all'>('today');
+  const todayStr = getTodayLocalDateKey();
+  const [dateRange, setDateRange] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('today');
+  const [fromDate, setFromDate] = useState<string>(todayStr);
+  const [toDate, setToDate] = useState<string>(todayStr);
   const [activeReportTab, setActiveReportTab] = useState<
     'sales' | 'product_sales' | 'category_sales' | 'pnl' | 'payment_modes'
   >('sales');
+  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
 
-  // Filter invoices and expenses by date range
+  const periodLabel = useMemo(() => {
+    if (dateRange === 'today') return `Today (${formatShortDateLabel(todayStr)})`;
+    if (dateRange === 'week') return 'Last 7 Days';
+    if (dateRange === 'month') return 'Last 30 Days';
+    if (dateRange === 'custom') {
+      const start = fromDate ? formatShortDateLabel(fromDate) : 'Start';
+      const end = toDate ? formatShortDateLabel(toDate) : 'Today';
+      return `${start} to ${end}`;
+    }
+    return 'All Time';
+  }, [dateRange, fromDate, toDate, todayStr]);
+
+  // Filter invoices and expenses by date range (using local calendar date keys)
   const filteredData = useMemo(() => {
-    const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-
-    const weekStart = new Date(now);
-    weekStart.setDate(weekStart.getDate() - 7);
-
-    const monthStart = new Date(now);
-    monthStart.setDate(monthStart.getDate() - 30);
+    const weekStartKey = getDaysAgoLocalDateKey(6);
+    const monthStartKey = getDaysAgoLocalDateKey(29);
 
     const isInRange = (isoDate: string): boolean => {
       if (dateRange === 'all') return true;
-      if (dateRange === 'today') return isoDate.startsWith(todayStr);
-      const d = new Date(isoDate);
-      if (dateRange === 'week') return d >= weekStart;
-      if (dateRange === 'month') return d >= monthStart;
+      if (dateRange === 'today') return toLocalDateKey(isoDate) === todayStr;
+      if (dateRange === 'week') return isWithinDateRange(isoDate, weekStartKey, todayStr);
+      if (dateRange === 'month') return isWithinDateRange(isoDate, monthStartKey, todayStr);
+      if (dateRange === 'custom') return isWithinDateRange(isoDate, fromDate, toDate);
       return true;
     };
 
@@ -165,7 +189,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       productSales,
       categorySales
     };
-  }, [invoices, expenses, dateRange]);
+  }, [invoices, expenses, dateRange, fromDate, toDate, todayStr]);
 
   const handlePrint = () => {
     posAudio.playClick();
@@ -175,58 +199,121 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   return (
     <div className="max-w-[1700px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
       {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-[#D9EDFC] rounded-2xl p-5 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <h1 className="font-display font-extrabold text-2xl text-[#18324A]">
-              Sales & Financial Reports
-            </h1>
-            <span className="text-xs bg-[#B9E3FF]/40 text-[#18324A] font-bold px-2 py-0.5 rounded-full border border-[#78C7F7]/60">
-              DULCIAN Business Analytics
-            </span>
+      <div className="bg-white border border-[#D9EDFC] rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <h1 className="font-display font-extrabold text-2xl text-[#18324A]">
+                Sales & Financial Reports
+              </h1>
+              <span className="text-xs bg-[#B9E3FF]/40 text-[#18324A] font-bold px-2 py-0.5 rounded-full border border-[#78C7F7]/60">
+                DULCIAN Business Analytics
+              </span>
+            </div>
+            <p className="text-xs text-[#718096]">
+              Audited daily, weekly, monthly, and custom date-to-date statements of revenue, COGS, and net profitability.
+            </p>
           </div>
-          <p className="text-xs text-[#718096]">
-            Audited daily, weekly, and monthly statements of revenue, tax, COGS, and net profitability.
-          </p>
+
+          {/* Quick Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => exportSalesReportCSV(filteredData.invoices)}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-[#55B5F0]" />
+              <span>Export CSV</span>
+            </button>
+
+            <button
+              onClick={handlePrint}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#55B5F0] hover:bg-[#3FA6E8] text-white font-bold text-xs shadow-xs transition-all cursor-pointer active:scale-[0.98]"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print Report</span>
+            </button>
+          </div>
         </div>
 
-        {/* Date Filter & Export */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Cadence Pills */}
-          <div className="flex items-center bg-[#F2F9FF] p-1 rounded-xl border border-[#D9EDFC]">
-            {(['today', 'week', 'month', 'all'] as const).map((r) => (
+        {/* Date Filter & Date-to-Date Range Row */}
+        <div className="pt-3 border-t border-[#D9EDFC]/70 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Quick Presets */}
+          <div className="flex flex-wrap items-center bg-[#F2F9FF] p-1 rounded-xl border border-[#D9EDFC] w-fit">
+            {(['today', 'week', 'month', 'all', 'custom'] as const).map((r) => (
               <button
                 key={r}
                 onClick={() => {
                   posAudio.playClick();
                   setDateRange(r);
+                  if (r === 'custom' && !fromDate && !toDate) {
+                    setFromDate(todayStr);
+                    setToDate(todayStr);
+                  }
                 }}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg capitalize transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                   dateRange === r
                     ? 'bg-white text-[#18324A] shadow-2xs border border-[#78C7F7]'
                     : 'text-[#718096] hover:text-[#18324A]'
                 }`}
               >
-                {r === 'today' ? "Today" : r === 'week' ? '7 Days' : r === 'month' ? '30 Days' : 'All Time'}
+                {r === 'today'
+                  ? 'Today'
+                  : r === 'week'
+                    ? '7 Days'
+                    : r === 'month'
+                      ? '30 Days'
+                      : r === 'custom'
+                        ? 'Date Range'
+                        : 'All Time'}
               </button>
             ))}
           </div>
 
-          <button
-            onClick={() => exportSalesReportCSV(filteredData.invoices)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-[#55B5F0]" />
-            <span>Export CSV</span>
-          </button>
-
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#55B5F0] hover:bg-[#3FA6E8] text-white font-bold text-xs shadow-xs transition-all cursor-pointer active:scale-[0.98]"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print Report</span>
-          </button>
+          {/* Inline Date-to-Date Inputs */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="inline-flex items-center gap-1.5 font-bold text-[#18324A]">
+              <Calendar className="w-4 h-4 text-[#55B5F0]" />
+              <span>From</span>
+            </div>
+            <input
+              type="date"
+              aria-label="Report start date"
+              value={fromDate}
+              max={toDate || undefined}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setDateRange('custom');
+              }}
+              className="px-2.5 py-1.5 rounded-xl border border-[#D9EDFC] bg-[#F2F9FF] focus:bg-white focus:border-[#55B5F0] focus:outline-none text-xs font-mono-numbers font-bold text-[#18324A]"
+            />
+            <span className="font-bold text-[#718096]">To</span>
+            <input
+              type="date"
+              aria-label="Report end date"
+              value={toDate}
+              min={fromDate || undefined}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setDateRange('custom');
+              }}
+              className="px-2.5 py-1.5 rounded-xl border border-[#D9EDFC] bg-[#F2F9FF] focus:bg-white focus:border-[#55B5F0] focus:outline-none text-xs font-mono-numbers font-bold text-[#18324A]"
+            />
+            {dateRange === 'custom' && (
+              <button
+                type="button"
+                onClick={() => {
+                  posAudio.playClick();
+                  setDateRange('today');
+                  setFromDate(todayStr);
+                  setToDate(todayStr);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[11px] font-bold text-[#718096] hover:text-[#18324A] cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -319,11 +406,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* REPORT CONTENT 1: ALL INVOICES LOG */}
       {activeReportTab === 'sales' && (
         <div className="bg-white border border-[#D9EDFC] rounded-2xl shadow-xs overflow-hidden">
-          <div className="p-4 sm:p-5 bg-white border-b border-[#D9EDFC] flex items-center justify-between">
-            <h3 className="font-display font-bold text-base text-[#18324A]">
-              Detailed Invoice Register
-            </h3>
-            <span className="text-xs text-[#718096]">
+          <div className="p-4 sm:p-5 bg-white border-b border-[#D9EDFC] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display font-bold text-base text-[#18324A]">
+                Detailed Invoice Register
+              </h3>
+              <p className="text-[11px] text-[#718096]">Showing: {periodLabel}</p>
+            </div>
+            <span className="text-xs font-semibold text-[#718096]">
               {filteredData.invoices.length} Bills in selected date window
             </span>
           </div>
@@ -340,41 +430,78 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   <th className="p-3.5 text-right">Subtotal</th>
                   <th className="p-3.5 text-right">Discount</th>
                   <th className="p-3.5 text-right">Grand Total</th>
-                  <th className="p-3.5 text-right pr-5">Estimated Profit</th>
+                  <th className="p-3.5 text-right">Est. Profit</th>
+                  <th className="p-3.5 text-right pr-5 no-print">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D9EDFC]/60">
-                {filteredData.invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-[#F2F9FF]/40 transition-colors">
-                    <td className="p-3.5 pl-5 font-mono-numbers font-bold text-[#55B5F0]">
-                      {inv.invoiceNumber}
-                    </td>
-                    <td className="p-3.5 text-[#718096]">{formatDateTime(inv.date)}</td>
-                    <td className="p-3.5 whitespace-nowrap">
-                      <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F2F9FF] text-[#18324A] border border-[#D9EDFC]">
-                        {formatOrderTypeLabel(inv.orderType)}
-                      </span>
-                    </td>
-                    <td className="p-3.5 font-bold text-[#18324A]">
-                      {inv.customerName || 'Walk-in'}
-                    </td>
-                    <td className="p-3.5 uppercase text-[10px] font-bold text-[#718096]">
-                      {inv.paymentMethod}
-                    </td>
-                    <td className="p-3.5 text-right font-mono-numbers text-[#718096]">
-                      {formatCurrency(inv.subtotal, settings.currency)}
-                    </td>
-                    <td className="p-3.5 text-right font-mono-numbers text-[#22A06B]">
-                      {inv.totalDiscount > 0 ? `-${formatCurrency(inv.totalDiscount, settings.currency)}` : '—'}
-                    </td>
-                    <td className="p-3.5 text-right font-mono-numbers font-extrabold text-[#18324A] text-sm">
-                      {formatCurrency(inv.grandTotal, settings.currency)}
-                    </td>
-                    <td className="p-3.5 text-right pr-5 font-mono-numbers font-bold text-[#22A06B]">
-                      {formatCurrency(inv.profit || 0, settings.currency)}
+                {filteredData.invoices.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="p-10 text-center text-[#718096]">
+                      No bills found for <strong className="text-[#18324A]">{periodLabel}</strong>.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredData.invoices.map((inv) => (
+                    <tr key={inv.id} className="hover:bg-[#F2F9FF]/40 transition-colors">
+                      <td className="p-3.5 pl-5 font-mono-numbers font-bold text-[#55B5F0] whitespace-nowrap">
+                        {inv.invoiceNumber}
+                      </td>
+                      <td className="p-3.5 text-[#718096] whitespace-nowrap">{formatDateTime(inv.date)}</td>
+                      <td className="p-3.5 whitespace-nowrap">
+                        <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F2F9FF] text-[#18324A] border border-[#D9EDFC]">
+                          {formatOrderTypeLabel(inv.orderType)}
+                        </span>
+                      </td>
+                      <td className="p-3.5 font-bold text-[#18324A]">
+                        {inv.customerName || 'Walk-in'}
+                      </td>
+                      <td className="p-3.5 uppercase text-[10px] font-bold text-[#718096]">
+                        {inv.paymentMethod}
+                      </td>
+                      <td className="p-3.5 text-right font-mono-numbers text-[#718096]">
+                        {formatCurrency(inv.subtotal, settings.currency)}
+                      </td>
+                      <td className="p-3.5 text-right font-mono-numbers text-[#22A06B]">
+                        {inv.totalDiscount > 0 ? `-${formatCurrency(inv.totalDiscount, settings.currency)}` : '—'}
+                      </td>
+                      <td className="p-3.5 text-right font-mono-numbers font-extrabold text-[#18324A] text-sm">
+                        {formatCurrency(inv.grandTotal, settings.currency)}
+                      </td>
+                      <td className="p-3.5 text-right font-mono-numbers font-bold text-[#22A06B]">
+                        {formatCurrency(inv.profit || 0, settings.currency)}
+                      </td>
+                      <td className="p-3.5 text-right pr-5 whitespace-nowrap no-print">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              posAudio.playClick();
+                              setSelectedInvoice(inv);
+                            }}
+                            title="View & Print Bill"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-[11px] cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-[#55B5F0]" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              posAudio.playClick();
+                              setEditingInvoice(inv);
+                            }}
+                            title="Edit Bill"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#78C7F7] bg-[#F2F9FF] hover:bg-[#E1F3FF] text-[#18324A] font-bold text-[11px] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-[#55B5F0]" />
+                            <span>Edit</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -485,7 +612,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               PROFIT & LOSS STATEMENT
             </h2>
             <p className="text-xs text-[#718096] uppercase tracking-wider mt-1">
-              DULCIAN · Period: {dateRange.toUpperCase()}
+              DULCIAN · Period: {periodLabel}
             </p>
           </div>
 
@@ -619,6 +746,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           </div>
         </div>
       )}
+      <InvoiceModal
+        invoice={selectedInvoice}
+        settings={settings}
+        isOpen={!!selectedInvoice}
+        onClose={() => setSelectedInvoice(null)}
+      />
+
+      <EditBillModal
+        invoice={editingInvoice}
+        products={products}
+        categories={categories}
+        settings={settings}
+        isOpen={!!editingInvoice}
+        onClose={() => setEditingInvoice(null)}
+        onSave={onUpdateInvoice}
+        onSaveAndPrint={(updated) => setSelectedInvoice(updated)}
+      />
     </div>
   );
 };

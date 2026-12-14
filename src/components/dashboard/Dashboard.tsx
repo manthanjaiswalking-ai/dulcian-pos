@@ -23,20 +23,31 @@ import {
   ChevronDown,
   ChevronUp,
   Trash2,
-  Utensils
+  Utensils,
+  Edit3,
+  Calendar
 } from 'lucide-react';
-import { Invoice, Product, BusinessSettings, PaymentMethod, OrderType } from '../../types';
+import { Invoice, Product, Category, BusinessSettings, PaymentMethod, OrderType } from '../../types';
 import { formatCurrency, formatDateTime, formatOrderTypeLabel } from '../../utils/receiptGenerator';
+import {
+  toLocalDateKey,
+  getTodayLocalDateKey,
+  isWithinDateRange,
+  formatShortDateLabel
+} from '../../utils/dateFilter';
 import { InvoiceModal } from '../pos/InvoiceModal';
 import { DeleteSalePinModal } from './DeleteSalePinModal';
+import { EditBillModal } from './EditBillModal';
 import { posAudio } from '../../utils/audio';
 
 interface DashboardProps {
   invoices: Invoice[];
   products: Product[];
+  categories: Category[];
   settings: BusinessSettings;
   onNavigateToPOS: () => void;
   onNavigateToInventory: () => void;
+  onUpdateInvoice: (previousInvoice: Invoice, updatedInvoice: Invoice) => Promise<void>;
   onDeleteInvoice: (id: string) => Promise<void>;
   onDeleteAllInvoices: () => Promise<void>;
 }
@@ -44,28 +55,33 @@ interface DashboardProps {
 export const Dashboard: React.FC<DashboardProps> = ({
   invoices,
   products,
+  categories,
   settings,
   onNavigateToPOS,
   onNavigateToInventory,
+  onUpdateInvoice,
   onDeleteInvoice,
   onDeleteAllInvoices
 }) => {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<
     { mode: 'single'; invoice: Invoice } | { mode: 'all' } | null
   >(null);
   const [trendRange, setTrendRange] = useState<'daily' | 'weekly' | 'monthly'>('daily');
-  const [orderPeriod, setOrderPeriod] = useState<'all' | 'today' | 'week' | 'month'>('all');
+  const [orderPeriod, setOrderPeriod] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
+  const [fromDate, setFromDate] = useState<string>('');
+  const [toDate, setToDate] = useState<string>('');
   const [orderPaymentFilter, setOrderPaymentFilter] = useState<'all' | PaymentMethod>('all');
   const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | OrderType>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [showAllOrders, setShowAllOrders] = useState(false);
 
-  // Filter today's invoices
-  const todayDateStr = new Date().toISOString().slice(0, 10);
+  // Filter today's invoices using local calendar date
+  const todayDateStr = getTodayLocalDateKey();
 
   const todayInvoices = useMemo(() => {
-    return invoices.filter((inv) => inv.date.startsWith(todayDateStr));
+    return invoices.filter((inv) => toLocalDateKey(inv.date) === todayDateStr);
   }, [invoices, todayDateStr]);
 
   // Statistics
@@ -144,8 +160,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
       for (let i = 6; i >= 0; i--) {
         const d = new Date();
         d.setDate(d.getDate() - i);
-        const dateStr = d.toISOString().slice(0, 10);
-        const dayInvs = invoices.filter((inv) => inv.date.startsWith(dateStr));
+        const dateStr = toLocalDateKey(d);
+        const dayInvs = invoices.filter((inv) => toLocalDateKey(inv.date) === dateStr);
         const amount = dayInvs.reduce((s, inv) => s + inv.grandTotal, 0);
         const dayName = i === 0 ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' });
         points.push({ label: `${dayName} (${d.getDate()})`, amount, count: dayInvs.length });
@@ -214,7 +230,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const itemCount = inv.items.reduce((sum, item) => sum + item.quantity, 0);
       totalItemsSold += itemCount;
 
-      if (inv.date.startsWith(todayDateStr)) {
+      if (toLocalDateKey(inv.date) === todayDateStr) {
         todayItemsSold += itemCount;
       }
 
@@ -258,7 +274,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
   }, [invoices, todayInvoices.length, todayDateStr]);
 
-  // Filtered orders for Total Orders table
+  // Filtered orders for Total Orders table (supports Date-to-Date range)
   const filteredOrders = useMemo(() => {
     const now = new Date();
     const weekAgo = new Date(now);
@@ -268,7 +284,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     const q = orderSearch.trim().toLowerCase();
 
     return invoices.filter((inv) => {
-      if (orderPeriod === 'today' && !inv.date.startsWith(todayDateStr)) {
+      if (orderPeriod === 'today' && toLocalDateKey(inv.date) !== todayDateStr) {
         return false;
       }
       if (orderPeriod === 'week') {
@@ -278,6 +294,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
       if (orderPeriod === 'month') {
         const dt = new Date(inv.date);
         if (dt.getMonth() !== currentMonth || dt.getFullYear() !== currentYear) return false;
+      }
+      if (orderPeriod === 'custom') {
+        if (!isWithinDateRange(inv.date, fromDate, toDate)) return false;
       }
 
       if (orderPaymentFilter !== 'all' && inv.paymentMethod !== orderPaymentFilter) {
@@ -301,15 +320,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       return true;
     });
-  }, [invoices, orderPeriod, orderPaymentFilter, orderTypeFilter, orderSearch, todayDateStr]);
+  }, [invoices, orderPeriod, fromDate, toDate, orderPaymentFilter, orderTypeFilter, orderSearch, todayDateStr]);
 
-  const filteredOrdersTotal = useMemo(() => {
-    return filteredOrders.reduce((sum, inv) => sum + inv.grandTotal, 0);
+  const filteredSummary = useMemo(() => {
+    let totalSales = 0;
+    let totalProfit = 0;
+    let cash = 0;
+    let upi = 0;
+    let card = 0;
+    let pending = 0;
+    filteredOrders.forEach((inv) => {
+      totalSales += inv.grandTotal;
+      totalProfit += inv.profit || 0;
+      if (inv.paymentStatus === 'pending') pending += inv.grandTotal;
+      if (inv.paymentMethod === 'cash') cash += inv.grandTotal;
+      else if (inv.paymentMethod === 'upi') upi += inv.grandTotal;
+      else if (inv.paymentMethod === 'card') card += inv.grandTotal;
+      else if (inv.paymentMethod === 'split' && inv.splitDetails) {
+        cash += inv.splitDetails.cash || 0;
+        upi += inv.splitDetails.upi || 0;
+        card += inv.splitDetails.card || 0;
+      }
+    });
+    return { totalSales, totalProfit, cash, upi, card, pending };
   }, [filteredOrders]);
+
+  const filteredOrdersTotal = filteredSummary.totalSales;
 
   const displayedOrders = showAllOrders ? filteredOrders : filteredOrders.slice(0, 20);
   const hasActiveOrderFilters =
     orderPeriod !== 'all' ||
+    Boolean(fromDate) ||
+    Boolean(toDate) ||
     orderPaymentFilter !== 'all' ||
     orderTypeFilter !== 'all' ||
     orderSearch.trim().length > 0;
@@ -687,91 +729,185 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="p-4 sm:px-5 bg-white border-b border-[#D9EDFC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Date Period Tabs */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center bg-[#F2F9FF] p-1 rounded-xl border border-[#D9EDFC]">
-              {(
-                [
-                  { id: 'all', label: 'All Time' },
-                  { id: 'today', label: 'Today' },
-                  { id: 'week', label: '7 Days' },
-                  { id: 'month', label: 'This Month' }
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    posAudio.playClick();
-                    setOrderPeriod(tab.id);
-                    setShowAllOrders(false);
-                  }}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                    orderPeriod === tab.id
-                      ? 'bg-white text-[#18324A] shadow-2xs border border-[#78C7F7]'
-                      : 'text-[#718096] hover:text-[#18324A]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+        <div className="p-4 sm:px-5 bg-white border-b border-[#D9EDFC] space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Date Period Tabs */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center bg-[#F2F9FF] p-1 rounded-xl border border-[#D9EDFC]">
+                {(
+                  [
+                    { id: 'all', label: 'All Time' },
+                    { id: 'today', label: 'Today' },
+                    { id: 'week', label: '7 Days' },
+                    { id: 'month', label: 'This Month' },
+                    { id: 'custom', label: 'Date Range' }
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => {
+                      posAudio.playClick();
+                      setOrderPeriod(tab.id);
+                      if (tab.id === 'custom' && !fromDate && !toDate) {
+                        setFromDate(todayDateStr);
+                        setToDate(todayDateStr);
+                      } else if (tab.id !== 'custom') {
+                        setFromDate('');
+                        setToDate('');
+                      }
+                      setShowAllOrders(false);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                      orderPeriod === tab.id
+                        ? 'bg-white text-[#18324A] shadow-2xs border border-[#78C7F7]'
+                        : 'text-[#718096] hover:text-[#18324A]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Order Type Dropdown */}
+              <select
+                value={orderTypeFilter}
+                onChange={(e) => {
+                  setOrderTypeFilter(e.target.value as 'all' | OrderType);
+                  setShowAllOrders(false);
+                }}
+                aria-label="Filter orders by order type"
+                className="px-3 py-2 text-xs font-bold text-[#18324A] bg-[#F2F9FF] border border-[#D9EDFC] rounded-xl focus:outline-none focus:border-[#55B5F0] cursor-pointer"
+              >
+                <option value="all">All Order Types</option>
+                <option value="dine_in">Dine-In</option>
+                <option value="takeaway">Takeaway</option>
+              </select>
+
+              {/* Payment Method Dropdown */}
+              <select
+                value={orderPaymentFilter}
+                onChange={(e) => {
+                  setOrderPaymentFilter(e.target.value as 'all' | PaymentMethod);
+                  setShowAllOrders(false);
+                }}
+                aria-label="Filter orders by payment method"
+                className="px-3 py-2 text-xs font-bold text-[#18324A] bg-[#F2F9FF] border border-[#D9EDFC] rounded-xl focus:outline-none focus:border-[#55B5F0] cursor-pointer"
+              >
+                <option value="all">All Payment Modes</option>
+                <option value="cash">Cash</option>
+                <option value="upi">UPI QR</option>
+                <option value="card">Card</option>
+                <option value="split">Split</option>
+                <option value="credit">Credit (Udhar)</option>
+              </select>
             </div>
 
-            {/* Order Type Dropdown */}
-            <select
-              value={orderTypeFilter}
-              onChange={(e) => {
-                setOrderTypeFilter(e.target.value as 'all' | OrderType);
-                setShowAllOrders(false);
-              }}
-              aria-label="Filter orders by order type"
-              className="px-3 py-2 text-xs font-bold text-[#18324A] bg-[#F2F9FF] border border-[#D9EDFC] rounded-xl focus:outline-none focus:border-[#55B5F0] cursor-pointer"
-            >
-              <option value="all">All Order Types</option>
-              <option value="dine_in">Dine-In</option>
-              <option value="takeaway">Takeaway</option>
-            </select>
-
-            {/* Payment Method Dropdown */}
-            <select
-              value={orderPaymentFilter}
-              onChange={(e) => {
-                setOrderPaymentFilter(e.target.value as 'all' | PaymentMethod);
-                setShowAllOrders(false);
-              }}
-              aria-label="Filter orders by payment method"
-              className="px-3 py-2 text-xs font-bold text-[#18324A] bg-[#F2F9FF] border border-[#D9EDFC] rounded-xl focus:outline-none focus:border-[#55B5F0] cursor-pointer"
-            >
-              <option value="all">All Payment Modes</option>
-              <option value="cash">Cash</option>
-              <option value="upi">UPI QR</option>
-              <option value="card">Card</option>
-              <option value="split">Split</option>
-              <option value="credit">Credit (Udhar)</option>
-            </select>
+            {/* Search Input */}
+            <div className="relative w-full lg:w-80">
+              <Search className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={orderSearch}
+                onChange={(e) => {
+                  setOrderSearch(e.target.value);
+                  setShowAllOrders(false);
+                }}
+                placeholder="Search bill no, customer, phone, or item..."
+                className="w-full pl-9 pr-8 py-2 text-xs bg-[#F2F9FF] border border-[#D9EDFC] rounded-xl text-[#18324A] placeholder:text-[#718096] focus:outline-none focus:bg-white focus:border-[#55B5F0] transition-colors"
+              />
+              {orderSearch && (
+                <button
+                  onClick={() => setOrderSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#718096] hover:text-[#18324A] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Search Input */}
-          <div className="relative w-full lg:w-80">
-            <Search className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={orderSearch}
-              onChange={(e) => {
-                setOrderSearch(e.target.value);
-                setShowAllOrders(false);
-              }}
-              placeholder="Search bill no, customer, phone, or item..."
-              className="w-full pl-9 pr-8 py-2 text-xs bg-[#F2F9FF] border border-[#D9EDFC] rounded-xl text-[#18324A] placeholder:text-[#718096] focus:outline-none focus:bg-white focus:border-[#55B5F0] transition-colors"
-            />
-            {orderSearch && (
-              <button
-                onClick={() => setOrderSearch('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#718096] hover:text-[#18324A] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+          {/* Date-to-Date Picker Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[#D9EDFC]/70">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="inline-flex items-center gap-1.5 font-bold text-[#18324A]">
+                <Calendar className="w-4 h-4 text-[#55B5F0]" />
+                <span>Date-to-Date Sales:</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="text-[11px] font-semibold text-[#718096]" htmlFor="dash-from-date">
+                  From
+                </label>
+                <input
+                  id="dash-from-date"
+                  type="date"
+                  value={fromDate}
+                  max={toDate || undefined}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFromDate(val);
+                    setOrderPeriod(val || toDate ? 'custom' : 'all');
+                    setShowAllOrders(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl border border-[#D9EDFC] bg-[#F2F9FF] focus:bg-white focus:border-[#55B5F0] focus:outline-none text-xs font-mono-numbers font-bold text-[#18324A]"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="text-[11px] font-semibold text-[#718096]" htmlFor="dash-to-date">
+                  To
+                </label>
+                <input
+                  id="dash-to-date"
+                  type="date"
+                  value={toDate}
+                  min={fromDate || undefined}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setToDate(val);
+                    setOrderPeriod(val || fromDate ? 'custom' : 'all');
+                    setShowAllOrders(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl border border-[#D9EDFC] bg-[#F2F9FF] focus:bg-white focus:border-[#55B5F0] focus:outline-none text-xs font-mono-numbers font-bold text-[#18324A]"
+                />
+              </div>
+              {(fromDate || toDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    posAudio.playClick();
+                    setFromDate('');
+                    setToDate('');
+                    setOrderPeriod('all');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[11px] font-bold text-[#718096] hover:text-[#18324A] cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Clear Dates</span>
+                </button>
+              )}
+            </div>
+
+            {hasActiveOrderFilters && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                {orderPeriod === 'custom' && (fromDate || toDate) && (
+                  <span className="px-2.5 py-1 rounded-lg bg-[#B9E3FF]/35 border border-[#78C7F7]/70 font-bold text-[#18324A]">
+                    {fromDate ? formatShortDateLabel(fromDate) : 'Start'} →{' '}
+                    {toDate ? formatShortDateLabel(toDate) : 'Today'}
+                  </span>
+                )}
+                <span className="px-2.5 py-1 rounded-lg bg-[#F2F9FF] border border-[#D9EDFC] font-mono-numbers text-[#18324A]">
+                  Cash: <strong>{formatCurrency(filteredSummary.cash, settings.currency)}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#F2F9FF] border border-[#D9EDFC] font-mono-numbers text-[#18324A]">
+                  UPI: <strong>{formatCurrency(filteredSummary.upi, settings.currency)}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#F2F9FF] border border-[#D9EDFC] font-mono-numbers text-[#18324A]">
+                  Card: <strong>{formatCurrency(filteredSummary.card, settings.currency)}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 font-mono-numbers text-[#22A06B] font-bold">
+                  Profit: {formatCurrency(filteredSummary.totalProfit, settings.currency)}
+                </span>
+              </div>
             )}
           </div>
         </div>
@@ -804,6 +940,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <button
                         onClick={() => {
                           setOrderPeriod('all');
+                          setFromDate('');
+                          setToDate('');
                           setOrderPaymentFilter('all');
                           setOrderTypeFilter('all');
                           setOrderSearch('');
@@ -906,6 +1044,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           </button>
                           <button
                             type="button"
+                            title="Edit this bill"
+                            onClick={() => {
+                              posAudio.playClick();
+                              setEditingInvoice(inv);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#78C7F7] bg-[#F2F9FF] hover:bg-[#E1F3FF] text-[#18324A] font-bold text-[11px] transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-[#55B5F0]" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
                             title="Remove this sale (6-digit PIN required)"
                             onClick={() => {
                               posAudio.playClick();
@@ -957,6 +1107,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
         settings={settings}
         isOpen={!!selectedInvoice}
         onClose={() => setSelectedInvoice(null)}
+      />
+
+      {/* Edit Bill Modal */}
+      <EditBillModal
+        invoice={editingInvoice}
+        products={products}
+        categories={categories}
+        settings={settings}
+        isOpen={!!editingInvoice}
+        onClose={() => setEditingInvoice(null)}
+        onSave={onUpdateInvoice}
+        onSaveAndPrint={(updated) => setSelectedInvoice(updated)}
       />
 
       {/* 6-Digit Secret Code Verification Modal for Deleting Sale(s) */}

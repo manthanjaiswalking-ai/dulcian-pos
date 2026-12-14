@@ -613,6 +613,87 @@ export class POSDatabase {
     }
   }
 
+  public async updateInvoice(previousInvoice: Invoice, updatedInvoice: Invoice): Promise<void> {
+    await putInStore('invoices', updatedInvoice);
+
+    // Reconcile tracked stock deltas (newQty - oldQty)
+    const oldQtyMap = new Map<string, number>();
+    for (const item of previousInvoice.items) {
+      oldQtyMap.set(item.productId, (oldQtyMap.get(item.productId) || 0) + item.quantity);
+    }
+    const newQtyMap = new Map<string, number>();
+    for (const item of updatedInvoice.items) {
+      newQtyMap.set(item.productId, (newQtyMap.get(item.productId) || 0) + item.quantity);
+    }
+
+    const touchedProductIds = new Set<string>([...oldQtyMap.keys(), ...newQtyMap.keys()]);
+    const products = await this.getProducts();
+    for (const productId of touchedProductIds) {
+      const delta = (newQtyMap.get(productId) || 0) - (oldQtyMap.get(productId) || 0);
+      if (delta === 0) continue;
+      const product = products.find((p) => p.id === productId);
+      if (product && product.trackStock) {
+        const previousQty = product.stockQty || 0;
+        const newQty = Math.max(0, previousQty - delta);
+        product.stockQty = newQty;
+        await putInStore('products', product);
+
+        const adjustment: StockAdjustment = {
+          id: `adj-edit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          date: new Date().toISOString(),
+          productId: product.id,
+          productName: product.name,
+          type: delta > 0 ? 'reduction' : 'addition',
+          quantityChange: -delta,
+          previousQty,
+          newQty,
+          reason: `Edited Bill #${updatedInvoice.invoiceNumber}`
+        };
+        await putInStore('stock_adjustments', adjustment);
+      }
+    }
+
+    // Reconcile customer totalSpend and pending credit balance if phone linked
+    const oldPhone = (previousInvoice.customerPhone || '').trim();
+    const newPhone = (updatedInvoice.customerPhone || '').trim();
+    const oldPending =
+      previousInvoice.paymentMethod === 'credit' || previousInvoice.paymentStatus === 'pending'
+        ? previousInvoice.grandTotal
+        : 0;
+    const newPending =
+      updatedInvoice.paymentMethod === 'credit' || updatedInvoice.paymentStatus === 'pending'
+        ? updatedInvoice.grandTotal
+        : 0;
+
+    if (oldPhone || newPhone) {
+      const customers = await this.getCustomers();
+      if (oldPhone && oldPhone === newPhone) {
+        const cust = customers.find((c) => c.phone.trim() === newPhone);
+        if (cust) {
+          const spendDiff = updatedInvoice.grandTotal - previousInvoice.grandTotal;
+          const balanceDiff = newPending - oldPending;
+          cust.name = updatedInvoice.customerName?.trim() || cust.name;
+          cust.totalSpend = Math.max(0, (cust.totalSpend || 0) + spendDiff);
+          cust.balance = Math.max(0, (cust.balance || 0) + balanceDiff);
+          await putInStore('customers', cust);
+        }
+      } else {
+        if (oldPhone) {
+          const oldCust = customers.find((c) => c.phone.trim() === oldPhone);
+          if (oldCust) {
+            oldCust.totalSpend = Math.max(0, (oldCust.totalSpend || 0) - previousInvoice.grandTotal);
+            oldCust.totalOrders = Math.max(0, (oldCust.totalOrders || 0) - 1);
+            oldCust.balance = Math.max(0, (oldCust.balance || 0) - oldPending);
+            await putInStore('customers', oldCust);
+          }
+        }
+        if (newPhone) {
+          await this.recordCustomerSale(updatedInvoice);
+        }
+      }
+    }
+  }
+
   public async deleteInvoice(id: string): Promise<void> {
     await deleteFromStore('invoices', id);
   }

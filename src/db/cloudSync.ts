@@ -17,6 +17,7 @@ import {
   where,
   limit,
   serverTimestamp,
+  deleteField,
   Unsubscribe
 } from 'firebase/firestore';
 import { firestoreDb, handleFirestoreError, OperationType } from '../firebase';
@@ -234,6 +235,73 @@ function buildInvoiceDoc(uid: string, inv: Invoice) {
   }
 
   return { id, data: stripUndefined(base) };
+}
+
+function buildInvoiceUpdateData(inv: Invoice): Record<string, unknown> {
+  const safeItems = (inv.items || []).slice(0, 100).map((item) => stripUndefined({ ...item }));
+  const data: Record<string, unknown> = {
+    date: clampString(inv.date || new Date().toISOString(), 64),
+    orderType: inv.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
+    items: safeItems.length > 0 ? safeItems : [{ productName: 'Item', quantity: 1, unitPrice: 0 }],
+    subtotal: nonNegativeNumber(inv.subtotal, 0),
+    discountType: inv.discountType === 'percentage' ? 'percentage' : 'flat',
+    discountValue: nonNegativeNumber(inv.discountValue, 0),
+    totalDiscount: nonNegativeNumber(inv.totalDiscount, 0),
+    taxDetails: {
+      cgst: nonNegativeNumber(inv.taxDetails?.cgst, 0),
+      sgst: nonNegativeNumber(inv.taxDetails?.sgst, 0),
+      totalTax: nonNegativeNumber(inv.taxDetails?.totalTax, 0)
+    },
+    grandTotal: nonNegativeNumber(inv.grandTotal, 0),
+    roundOff: finiteNumber(inv.roundOff, 0),
+    paymentMethod: ['cash', 'upi', 'card', 'split', 'credit'].includes(inv.paymentMethod)
+      ? inv.paymentMethod
+      : 'cash',
+    paymentStatus: inv.paymentStatus === 'pending' ? 'pending' : 'paid',
+    amountReceived: nonNegativeNumber(inv.amountReceived, 0),
+    changeDue: nonNegativeNumber(inv.changeDue, 0),
+    costTotal: nonNegativeNumber(inv.costTotal, 0),
+    profit: finiteNumber(inv.profit, 0),
+    updatedAt: serverTimestamp()
+  };
+
+  const customerName = clampOptionalString(inv.customerName, 120);
+  data.customerName = customerName ?? deleteField();
+
+  const customerPhone = clampOptionalString(inv.customerPhone, 32);
+  data.customerPhone = customerPhone ?? deleteField();
+
+  data.customerId = inv.customerId ? sanitizeDocId(inv.customerId, 'cust') : deleteField();
+
+  if (inv.paymentMethod === 'split' && inv.splitDetails) {
+    data.splitDetails = {
+      cash: nonNegativeNumber(inv.splitDetails.cash, 0),
+      upi: nonNegativeNumber(inv.splitDetails.upi, 0),
+      card: nonNegativeNumber(inv.splitDetails.card, 0)
+    };
+  } else {
+    data.splitDetails = deleteField();
+  }
+
+  const notes = clampOptionalString(inv.notes, 300);
+  data.notes = notes ?? deleteField();
+
+  data.loyaltyPointsRedeemed =
+    inv.loyaltyPointsRedeemed !== undefined
+      ? nonNegativeNumber(inv.loyaltyPointsRedeemed, 0)
+      : deleteField();
+  data.loyaltyDiscount =
+    inv.loyaltyDiscount !== undefined ? nonNegativeNumber(inv.loyaltyDiscount, 0) : deleteField();
+  data.loyaltyPointsEarned =
+    inv.loyaltyPointsEarned !== undefined
+      ? nonNegativeNumber(inv.loyaltyPointsEarned, 0)
+      : deleteField();
+  data.loyaltyPointsBalanceAfter =
+    inv.loyaltyPointsBalanceAfter !== undefined
+      ? nonNegativeNumber(inv.loyaltyPointsBalanceAfter, 0)
+      : deleteField();
+
+  return data;
 }
 
 function buildCustomerDoc(uid: string, cust: Customer, isUpdate: boolean) {
@@ -923,6 +991,150 @@ export async function cloudCreateInvoice(
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function cloudUpdateInvoice(
+  uid: string,
+  previousInvoice: Invoice,
+  updatedInvoice: Invoice,
+  currentProducts: Product[],
+  currentCustomers: Customer[]
+): Promise<void> {
+  const docId = sanitizeDocId(updatedInvoice.id, 'inv');
+  const path = `stores/${uid}/invoices/${docId}`;
+  try {
+    const batch = writeBatch(firestoreDb);
+
+    // 1. Update Invoice document
+    const updateData = buildInvoiceUpdateData(updatedInvoice);
+    batch.update(doc(firestoreDb, 'stores', uid, 'invoices', docId), updateData);
+
+    // 2. Reconcile tracked product stock deltas (newQty - oldQty)
+    const oldQtyMap = new Map<string, number>();
+    for (const item of previousInvoice.items) {
+      oldQtyMap.set(item.productId, (oldQtyMap.get(item.productId) || 0) + item.quantity);
+    }
+    const newQtyMap = new Map<string, number>();
+    for (const item of updatedInvoice.items) {
+      newQtyMap.set(item.productId, (newQtyMap.get(item.productId) || 0) + item.quantity);
+    }
+
+    const touchedProductIds = new Set<string>([...oldQtyMap.keys(), ...newQtyMap.keys()]);
+    let adjIndex = 0;
+    for (const productId of touchedProductIds) {
+      const delta = (newQtyMap.get(productId) || 0) - (oldQtyMap.get(productId) || 0);
+      if (delta === 0) continue;
+      const product = currentProducts.find((p) => p.id === productId);
+      if (product && product.trackStock) {
+        const previousQty = product.stockQty || 0;
+        const newQty = Math.max(0, previousQty - delta);
+        const prodDocId = sanitizeDocId(product.id, 'prod');
+        batch.update(doc(firestoreDb, 'stores', uid, 'products', prodDocId), {
+          stockQty: newQty,
+          updatedAt: serverTimestamp()
+        });
+
+        adjIndex += 1;
+        const adj: StockAdjustment = {
+          id: `adj-edit-${Date.now()}-${adjIndex}-${Math.random().toString(36).slice(2, 6)}`,
+          date: new Date().toISOString(),
+          productId: product.id,
+          productName: product.name,
+          type: delta > 0 ? 'reduction' : 'addition',
+          quantityChange: -delta,
+          previousQty,
+          newQty,
+          reason: `Edited Bill #${updatedInvoice.invoiceNumber}`
+        };
+        const { id: adjId, data: adjData } = buildStockAdjustmentDoc(uid, adj);
+        batch.set(doc(firestoreDb, 'stores', uid, 'stock_adjustments', adjId), adjData);
+      }
+    }
+
+    // 3. Reconcile customer spend & pending balance if customer phone matches
+    const oldPhone = (previousInvoice.customerPhone || '').trim();
+    const newPhone = (updatedInvoice.customerPhone || '').trim();
+    const oldPending =
+      previousInvoice.paymentMethod === 'credit' || previousInvoice.paymentStatus === 'pending'
+        ? previousInvoice.grandTotal
+        : 0;
+    const newPending =
+      updatedInvoice.paymentMethod === 'credit' || updatedInvoice.paymentStatus === 'pending'
+        ? updatedInvoice.grandTotal
+        : 0;
+
+    if (oldPhone && oldPhone === newPhone) {
+      const cust = currentCustomers.find((c) => c.phone.trim() === newPhone);
+      if (cust) {
+        const custDocId = sanitizeDocId(cust.id, 'cust');
+        const nextSpend = nonNegativeNumber(
+          (cust.totalSpend || 0) + (updatedInvoice.grandTotal - previousInvoice.grandTotal),
+          0
+        );
+        const nextBalance = nonNegativeNumber(
+          (cust.balance || 0) + (newPending - oldPending),
+          0
+        );
+        batch.update(doc(firestoreDb, 'stores', uid, 'customers', custDocId), {
+          name: clampString(updatedInvoice.customerName?.trim() || cust.name, 120),
+          totalSpend: nextSpend,
+          balance: nextBalance,
+          updatedAt: serverTimestamp()
+        });
+      }
+    } else {
+      if (oldPhone) {
+        const oldCust = currentCustomers.find((c) => c.phone.trim() === oldPhone);
+        if (oldCust) {
+          const oldDocId = sanitizeDocId(oldCust.id, 'cust');
+          batch.update(doc(firestoreDb, 'stores', uid, 'customers', oldDocId), {
+            totalSpend: nonNegativeNumber(
+              (oldCust.totalSpend || 0) - previousInvoice.grandTotal,
+              0
+            ),
+            totalOrders: nonNegativeNumber((oldCust.totalOrders || 0) - 1, 0),
+            balance: nonNegativeNumber((oldCust.balance || 0) - oldPending, 0),
+            updatedAt: serverTimestamp()
+          });
+        }
+      }
+      if (newPhone) {
+        const newCust = currentCustomers.find((c) => c.phone.trim() === newPhone);
+        if (newCust) {
+          const newDocId = sanitizeDocId(newCust.id, 'cust');
+          batch.update(doc(firestoreDb, 'stores', uid, 'customers', newDocId), {
+            name: clampString(updatedInvoice.customerName?.trim() || newCust.name, 120),
+            totalSpend: nonNegativeNumber(
+              (newCust.totalSpend || 0) + updatedInvoice.grandTotal,
+              0
+            ),
+            totalOrders: nonNegativeNumber((newCust.totalOrders || 0) + 1, 1),
+            balance: nonNegativeNumber((newCust.balance || 0) + newPending, 0),
+            lastVisitedAt: clampString(updatedInvoice.date, 64),
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          const createdCust: Customer = {
+            id: `cust-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            name: updatedInvoice.customerName?.trim() || 'Walk-in Customer',
+            phone: newPhone,
+            balance: newPending,
+            loyaltyPoints: 0,
+            totalSpend: updatedInvoice.grandTotal,
+            totalOrders: 1,
+            createdAt: updatedInvoice.date,
+            lastVisitedAt: updatedInvoice.date
+          };
+          const { id: custId, data: custData } = buildCustomerDoc(uid, createdCust, false);
+          batch.set(doc(firestoreDb, 'stores', uid, 'customers', custId), custData);
+        }
+      }
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
