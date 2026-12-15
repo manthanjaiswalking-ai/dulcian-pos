@@ -17,7 +17,8 @@ import {
   VolumeX,
   WifiOff,
   Wifi,
-  MessageCircle
+  MessageCircle,
+  ChefHat
 } from 'lucide-react';
 import { posAudio } from '../../utils/audio';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -26,6 +27,7 @@ import { User } from 'firebase/auth';
 
 export type NavTab =
   | 'pos'
+  | 'orders'
   | 'dashboard'
   | 'menu'
   | 'inventory'
@@ -40,6 +42,7 @@ interface NavbarProps {
   onTabChange: (tab: NavTab) => void;
   onNewBill: () => void;
   cartItemCount: number;
+  preparingOrdersCount: number;
   cloudUser: User | null;
   authReady: boolean;
   isSyncing: boolean;
@@ -52,6 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTabChange,
   onNewBill,
   cartItemCount,
+  preparingOrdersCount,
   cloudUser,
   authReady,
   isSyncing,
@@ -100,6 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const navItems: { id: NavTab; label: string; icon: React.FC<{ className?: string }> }[] = [
     { id: 'pos', label: 'POS Billing', icon: ShoppingBag },
+    { id: 'orders', label: 'Order List', icon: ChefHat },
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'menu', label: 'Menu & Products', icon: UtensilsCrossed },
     { id: 'inventory', label: 'Inventory', icon: Boxes },
@@ -159,6 +164,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {item.id === 'pos' && cartItemCount > 0 && (
                   <span className="ml-1 px-1.5 py-0.2 bg-[#55B5F0] text-white text-[11px] font-bold rounded-full">
                     {cartItemCount}
+                  </span>
+                )}
+                {item.id === 'orders' && preparingOrdersCount > 0 && (
+                  <span className="ml-1 px-1.5 py-0.2 bg-amber-500 text-white text-[11px] font-bold rounded-full">
+                    {preparingOrdersCount}
                   </span>
                 )}
               </button>
@@ -251,6 +261,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               {item.id === 'pos' && cartItemCount > 0 && (
                 <span className="px-1.5 py-0.2 bg-[#55B5F0] text-white text-[10px] font-bold rounded-full">
                   {cartItemCount}
+                </span>
+              )}
+              {item.id === 'orders' && preparingOrdersCount > 0 && (
+                <span className="px-1.5 py-0.2 bg-amber-500 text-white text-[10px] font-bold rounded-full">
+                  {preparingOrdersCount}
                 </span>
               )}
             </button>

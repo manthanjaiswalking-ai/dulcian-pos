@@ -12,6 +12,7 @@ import {
   subscribeToStore,
   cloudCreateInvoice,
   cloudUpdateInvoice,
+  cloudUpdateKitchenStatus,
   cloudDeleteInvoice,
   cloudDeleteAllInvoices,
   cloudUpsertProduct,
@@ -38,6 +39,7 @@ import {
   Product,
   Category,
   Invoice,
+  KitchenOrderStatus,
   Customer,
   CustomerTransaction,
   Expense,
@@ -50,6 +52,7 @@ import { Navbar, NavTab } from './components/layout/Navbar';
 import { OfflineIndicator } from './components/layout/PWAInstallButton';
 import { CloudAuthModal } from './components/layout/CloudAuthModal';
 import { POSScreen } from './components/pos/POSScreen';
+import { KitchenOrderList } from './components/kitchen/KitchenOrderList';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { MenuManagement } from './components/menu/MenuManagement';
 import { InventoryManagement } from './components/inventory/InventoryManagement';
@@ -341,6 +344,15 @@ export default function App() {
     }
   };
 
+  const handleUpdateKitchenStatus = async (invoiceId: string, status: KitchenOrderStatus) => {
+    if (uid) {
+      await cloudUpdateKitchenStatus(uid, invoiceId, status);
+    } else {
+      await db.updateInvoiceKitchenStatus(invoiceId, status);
+      await loadData();
+    }
+  };
+
   const handleDeleteInvoice = async (id: string) => {
     if (uid) {
       await cloudDeleteInvoice(uid, id);
@@ -589,6 +601,8 @@ export default function App() {
     );
   }
 
+  const preparingOrdersCount = invoices.filter((inv) => inv.kitchenStatus === 'preparing').length;
+
   return (
     <div className="min-h-screen bg-white text-[#18324A] flex flex-col font-sans selection:bg-[#B9E3FF] selection:text-[#18324A]">
       {/* Top Bar Contract Navigation */}
@@ -597,6 +611,7 @@ export default function App() {
         onTabChange={setActiveTab}
         onNewBill={handleNewBill}
         cartItemCount={0}
+        preparingOrdersCount={preparingOrdersCount}
         cloudUser={cloudUser}
         authReady={authReady}
         isSyncing={isSyncing}
@@ -616,6 +631,13 @@ export default function App() {
             newBillTrigger={newBillTrigger}
             onSaveInvoice={handleSaveInvoice}
             onRefreshData={loadData}
+          />
+        )}
+
+        {activeTab === 'orders' && (
+          <KitchenOrderList
+            invoices={invoices}
+            onUpdateKitchenStatus={handleUpdateKitchenStatus}
           />
         )}
 

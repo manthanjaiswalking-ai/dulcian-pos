@@ -25,6 +25,7 @@ import {
   Product,
   Category,
   Invoice,
+  KitchenOrderStatus,
   Customer,
   CustomerTransaction,
   Expense,
@@ -221,6 +222,11 @@ function buildInvoiceDoc(uid: string, inv: Invoice) {
   }
   const notes = clampOptionalString(inv.notes, 300);
   if (notes) base.notes = notes;
+  if (inv.kitchenStatus === 'preparing' || inv.kitchenStatus === 'done') {
+    base.kitchenStatus = inv.kitchenStatus;
+  }
+  const kitchenCompletedAt = clampOptionalString(inv.kitchenCompletedAt, 64);
+  if (kitchenCompletedAt) base.kitchenCompletedAt = kitchenCompletedAt;
   if (inv.loyaltyPointsRedeemed !== undefined) {
     base.loyaltyPointsRedeemed = nonNegativeNumber(inv.loyaltyPointsRedeemed, 0);
   }
@@ -285,6 +291,14 @@ function buildInvoiceUpdateData(inv: Invoice): Record<string, unknown> {
 
   const notes = clampOptionalString(inv.notes, 300);
   data.notes = notes ?? deleteField();
+
+  data.kitchenStatus =
+    inv.kitchenStatus === 'preparing' || inv.kitchenStatus === 'done'
+      ? inv.kitchenStatus
+      : deleteField();
+
+  const kitchenCompletedAt = clampOptionalString(inv.kitchenCompletedAt, 64);
+  data.kitchenCompletedAt = kitchenCompletedAt ?? deleteField();
 
   data.loyaltyPointsRedeemed =
     inv.loyaltyPointsRedeemed !== undefined
@@ -667,6 +681,11 @@ export function subscribeToStore(
               invoiceNumber: String(raw.invoiceNumber || ''),
               date: String(raw.date || ''),
               orderType: raw.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
+              kitchenStatus:
+                raw.kitchenStatus === 'preparing' || raw.kitchenStatus === 'done'
+                  ? raw.kitchenStatus
+                  : undefined,
+              kitchenCompletedAt: raw.kitchenCompletedAt ? String(raw.kitchenCompletedAt) : undefined,
               customerName: raw.customerName ? String(raw.customerName) : undefined,
               customerPhone: raw.customerPhone ? String(raw.customerPhone) : undefined,
               customerId: raw.customerId ? String(raw.customerId) : undefined,
@@ -1133,6 +1152,24 @@ export async function cloudUpdateInvoice(
     }
 
     await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateKitchenStatus(
+  uid: string,
+  invoiceId: string,
+  status: KitchenOrderStatus
+): Promise<void> {
+  const docId = sanitizeDocId(invoiceId, 'inv');
+  const path = `stores/${uid}/invoices/${docId}`;
+  try {
+    await updateDoc(doc(firestoreDb, 'stores', uid, 'invoices', docId), {
+      kitchenStatus: status,
+      kitchenCompletedAt: status === 'done' ? new Date().toISOString() : deleteField(),
+      updatedAt: serverTimestamp()
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

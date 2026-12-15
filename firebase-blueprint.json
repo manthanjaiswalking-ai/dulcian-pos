@@ -210,6 +210,16 @@
           "enum": ["dine_in", "takeaway"],
           "description": "Whether the order is Dine-In or Takeaway."
         },
+        "kitchenStatus": {
+          "type": "string",
+          "enum": ["preparing", "done"],
+          "description": "Kitchen preparation status for the Chef Order List."
+        },
+        "kitchenCompletedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp when the chef marked the order as done."
+        },
         "customerName": {
           "type": "string",
           "maxLength": 120

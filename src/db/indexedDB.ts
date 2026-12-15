@@ -7,6 +7,7 @@ import {
   Product,
   Category,
   Invoice,
+  KitchenOrderStatus,
   Customer,
   CustomerTransaction,
   Expense,
@@ -692,6 +693,22 @@ export class POSDatabase {
         }
       }
     }
+  }
+
+  public async updateInvoiceKitchenStatus(
+    invoiceId: string,
+    status: KitchenOrderStatus
+  ): Promise<void> {
+    const invoices = await getAllFromStore<Invoice>('invoices');
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target) return;
+
+    const updated: Invoice = {
+      ...target,
+      kitchenStatus: status,
+      kitchenCompletedAt: status === 'done' ? new Date().toISOString() : undefined
+    };
+    await putInStore('invoices', updated);
   }
 
   public async deleteInvoice(id: string): Promise<void> {

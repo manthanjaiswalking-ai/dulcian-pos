@@ -60,6 +60,8 @@ export type PaymentMethod = 'cash' | 'upi' | 'card' | 'split' | 'credit';
 
 export type OrderType = 'dine_in' | 'takeaway';
 
+export type KitchenOrderStatus = 'preparing' | 'done';
+
 export interface SplitPaymentDetail {
   cash: number;
   upi: number;
@@ -71,6 +73,8 @@ export interface Invoice {
   invoiceNumber: string;
   date: string; // ISO string
   orderType?: OrderType;
+  kitchenStatus?: KitchenOrderStatus;
+  kitchenCompletedAt?: string; // ISO string when chef clicks Done
   customerName?: string;
   customerPhone?: string;
   customerId?: string;

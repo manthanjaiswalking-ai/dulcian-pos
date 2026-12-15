@@ -142,7 +142,8 @@ service cloud.firestore {
           'amountReceived', 'changeDue', 'costTotal', 'profit', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'invoiceNumber', 'date', 'orderType', 'customerName', 'customerPhone',
+          'id', 'ownerId', 'invoiceNumber', 'date', 'orderType', 'kitchenStatus',
+          'kitchenCompletedAt', 'customerName', 'customerPhone',
           'customerId', 'items', 'subtotal', 'discountType', 'discountValue',
           'totalDiscount', 'taxDetails', 'grandTotal', 'roundOff', 'paymentMethod',
           'splitDetails', 'paymentStatus', 'amountReceived', 'changeDue', 'costTotal',
@@ -156,6 +157,8 @@ service cloud.firestore {
         data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 64 &&
         data.date is string && data.date.size() >= 1 && data.date.size() <= 64 &&
         (!('orderType' in data) || data.orderType in ['dine_in', 'takeaway']) &&
+        (!('kitchenStatus' in data) || data.kitchenStatus in ['preparing', 'done']) &&
+        isOptionalString(data, 'kitchenCompletedAt', 64) &&
         isOptionalString(data, 'customerName', 120) &&
         isOptionalString(data, 'customerPhone', 32) &&
         (!('customerId' in data) || isValidId(data.customerId)) &&
@@ -455,8 +458,14 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isStoreOwner(storeId) && (
             isAdmin() ||
+            // Action: Kitchen order status update (Chef marks Preparing -> Done or restores)
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'date', 'orderType', 'customerName', 'customerPhone', 'customerId',
+              'kitchenStatus', 'kitchenCompletedAt', 'updatedAt'
+            ]) ||
+            // Action: Full bill edit by store owner
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'orderType', 'kitchenStatus', 'kitchenCompletedAt',
+              'customerName', 'customerPhone', 'customerId',
               'items', 'subtotal', 'discountType', 'discountValue', 'totalDiscount',
               'taxDetails', 'grandTotal', 'roundOff', 'paymentMethod', 'splitDetails',
               'paymentStatus', 'amountReceived', 'changeDue', 'costTotal', 'profit',

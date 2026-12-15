@@ -21,7 +21,8 @@ import {
   Tag,
   ArrowRight,
   Award,
-  Utensils
+  Utensils,
+  StickyNote
 } from 'lucide-react';
 import {
   Product,
@@ -76,6 +77,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState<boolean>(false);
   const [redeemPointsInput, setRedeemPointsInput] = useState<number>(0);
   const [orderType, setOrderType] = useState<OrderType>('dine_in');
+  const [orderNotes, setOrderNotes] = useState<string>('');
   const [nextInvoiceNo, setNextInvoiceNo] = useState<string>('');
   const [mobileTab, setMobileTab] = useState<'menu' | 'cart'>('menu');
 
@@ -269,6 +271,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     setBillDiscountValue(0);
     setRedeemPointsInput(0);
     setOrderType('dine_in');
+    setOrderNotes('');
     setMobileTab('menu');
   };
 
@@ -370,6 +373,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
       invoiceNumber: nextInvoiceNo,
       date: new Date().toISOString(),
       orderType,
+      kitchenStatus: 'preparing',
       customerName: customerName.trim() || undefined,
       customerPhone: customerPhone.trim() || undefined,
       customerId: selectedCustomerId,
@@ -388,6 +392,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
       changeDue: details.changeDue,
       costTotal: calculations.costTotal,
       profit: calculations.profit,
+      notes: orderNotes.trim() ? orderNotes.trim().slice(0, 300) : undefined,
       loyaltyPointsRedeemed: calculations.loyaltyPointsRedeemed,
       loyaltyDiscount: calculations.loyaltyDiscount,
       loyaltyPointsEarned: calculations.loyaltyPointsEarned,
@@ -869,6 +874,23 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                 ))}
               </datalist>
             </div>
+          </div>
+
+          {/* Optional Table / Kitchen Note for Chef */}
+          <div className="relative">
+            <StickyNote className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#718096]" />
+            <input
+              type="text"
+              maxLength={300}
+              value={orderNotes}
+              onChange={(e) => setOrderNotes(e.target.value)}
+              placeholder={
+                orderType === 'dine_in'
+                  ? 'Table No. / Chef Note (e.g. Table 4, less sweet)...'
+                  : 'Takeaway / Chef Note (e.g. pack separately, no nuts)...'
+              }
+              className="w-full pl-7 pr-2.5 py-1.5 rounded-lg border border-[#D9EDFC] bg-[#F2F9FF] text-xs text-[#18324A] focus:outline-none focus:border-[#78C7F7] focus:bg-white transition-all placeholder:text-[#718096]/70"
+            />
           </div>
 
           {/* Returning Customer Royalty Points & Order History Strip */}
