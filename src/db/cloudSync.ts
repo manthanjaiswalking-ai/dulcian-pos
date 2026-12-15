@@ -1185,6 +1185,20 @@ export async function cloudDeleteInvoice(uid: string, invoiceId: string): Promis
   }
 }
 
+export async function cloudDeleteInvoices(uid: string, invoiceIds: string[]): Promise<void> {
+  if (invoiceIds.length === 0) return;
+  const path = `stores/${uid}/invoices`;
+  try {
+    const ops = invoiceIds.map((id) => ({
+      type: 'delete' as const,
+      ref: doc(firestoreDb, 'stores', uid, 'invoices', sanitizeDocId(id, 'inv'))
+    }));
+    await commitChunkedWrites(ops);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function cloudDeleteAllInvoices(uid: string): Promise<void> {
   const path = `stores/${uid}/invoices`;
   try {
@@ -1228,6 +1242,20 @@ export async function cloudDeleteProduct(uid: string, productId: string): Promis
   const path = `stores/${uid}/products/${docId}`;
   try {
     await deleteDoc(doc(firestoreDb, 'stores', uid, 'products', docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudDeleteProducts(uid: string, productIds: string[]): Promise<void> {
+  if (productIds.length === 0) return;
+  const path = `stores/${uid}/products`;
+  try {
+    const ops = productIds.map((id) => ({
+      type: 'delete' as const,
+      ref: doc(firestoreDb, 'stores', uid, 'products', sanitizeDocId(id, 'prod'))
+    }));
+    await commitChunkedWrites(ops);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1462,6 +1490,34 @@ export async function cloudDeleteCustomer(uid: string, customerId: string): Prom
   }
 }
 
+export async function cloudDeleteCustomers(uid: string, customerIds: string[]): Promise<void> {
+  if (customerIds.length === 0) return;
+  const path = `stores/${uid}/customers`;
+  try {
+    const docIds = customerIds.map((id) => sanitizeDocId(id, 'cust'));
+    const idSet = new Set(docIds);
+    const txSnap = await getDocs(
+      query(
+        collection(firestoreDb, 'stores', uid, 'customer_transactions'),
+        where('ownerId', '==', uid),
+        limit(500)
+      )
+    );
+    const ops: Array<{ type: 'delete'; ref: ReturnType<typeof doc> }> = [
+      ...docIds.map((docId) => ({
+        type: 'delete' as const,
+        ref: doc(firestoreDb, 'stores', uid, 'customers', docId)
+      })),
+      ...txSnap.docs
+        .filter((d) => idSet.has(String(d.data().customerId || '')))
+        .map((d) => ({ type: 'delete' as const, ref: d.ref }))
+    ];
+    await commitChunkedWrites(ops);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function cloudDeleteAllCustomers(uid: string): Promise<void> {
   const path = `stores/${uid}/customers`;
   try {
@@ -1552,6 +1608,20 @@ export async function cloudDeleteExpense(uid: string, expenseId: string): Promis
   const path = `stores/${uid}/expenses/${docId}`;
   try {
     await deleteDoc(doc(firestoreDb, 'stores', uid, 'expenses', docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudDeleteExpenses(uid: string, expenseIds: string[]): Promise<void> {
+  if (expenseIds.length === 0) return;
+  const path = `stores/${uid}/expenses`;
+  try {
+    const ops = expenseIds.map((id) => ({
+      type: 'delete' as const,
+      ref: doc(firestoreDb, 'stores', uid, 'expenses', sanitizeDocId(id, 'exp'))
+    }));
+    await commitChunkedWrites(ops);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

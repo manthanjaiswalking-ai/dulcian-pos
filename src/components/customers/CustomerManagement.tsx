@@ -42,6 +42,7 @@ interface CustomerManagementProps {
   settings: BusinessSettings;
   onSaveCustomer: (customer: Customer) => Promise<void>;
   onDeleteCustomer: (id: string) => Promise<void>;
+  onDeleteCustomers: (ids: string[]) => Promise<void>;
   onDeleteAllCustomers: () => Promise<void>;
   onRecordPayment: (customerId: string, amount: number, note: string) => Promise<void>;
 }
@@ -53,18 +54,23 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({
   settings,
   onSaveCustomer,
   onDeleteCustomer,
+  onDeleteCustomers,
   onDeleteAllCustomers,
   onRecordPayment
 }) => {
   const [search, setSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
   const [detailTab, setDetailTab] = useState<'orders' | 'ledger'>('orders');
   const [isFullHistoryOpen, setIsFullHistoryOpen] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<
-    { mode: 'single'; customer: Customer } | { mode: 'all' } | null
+    | { mode: 'single'; customer: Customer }
+    | { mode: 'multiple'; ids: string[] }
+    | { mode: 'all' }
+    | null
   >(null);
 
   const selectedCustomer = useMemo(
@@ -79,6 +85,34 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({
       c.phone.includes(search) ||
       c.email?.toLowerCase().includes(search.toLowerCase())
   );
+
+  // Multi-select state derived safely against existing customers
+  const existingCustomerIdSet = useMemo(() => new Set(customers.map((c) => c.id)), [customers]);
+  const validSelectedIds = useMemo(
+    () => selectedCustomerIds.filter((id) => existingCustomerIdSet.has(id)),
+    [selectedCustomerIds, existingCustomerIdSet]
+  );
+  const selectedIdSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
+
+  const allFilteredSelected =
+    filteredCustomers.length > 0 &&
+    filteredCustomers.every((cust) => selectedIdSet.has(cust.id));
+
+  const toggleSelectCustomer = (id: string) => {
+    setSelectedCustomerIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const visibleIds = filteredCustomers.map((c) => c.id);
+    if (allFilteredSelected) {
+      const removeSet = new Set(visibleIds);
+      setSelectedCustomerIds((prev) => prev.filter((id) => !removeSet.has(id)));
+    } else {
+      setSelectedCustomerIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
 
   const totalOutstanding = customers.reduce((sum, c) => sum + (c.balance || 0), 0);
   const totalCustomerSpend = customers.reduce((sum, c) => sum + (c.totalSpend || 0), 0);
@@ -207,11 +241,53 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({
             </span>
           </div>
 
+          {/* Multi-Select Bulk Action Bar */}
+          {validSelectedIds.length > 0 && (
+            <div className="px-4 py-2.5 bg-red-50/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-red-200 font-bold text-xs text-[#18324A]">
+                {validSelectedIds.length} {validSelectedIds.length === 1 ? 'customer' : 'customers'} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    posAudio.playClick();
+                    setSelectedCustomerIds([]);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#718096] hover:text-[#18324A] font-bold text-xs cursor-pointer"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    posAudio.playClick();
+                    setDeleteTarget({ mode: 'multiple', ids: validSelectedIds });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D5D] hover:bg-red-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Selected ({validSelectedIds.length})</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="overflow-x-auto flex-1">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#F2F9FF] border-b border-[#D9EDFC] text-[#718096] font-bold">
-                  <th className="p-3.5 pl-5">Customer Name</th>
+                  <th className="p-3.5 pl-4 w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all customers"
+                      checked={allFilteredSelected}
+                      disabled={filteredCustomers.length === 0}
+                      onChange={toggleSelectAllFiltered}
+                      className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer disabled:opacity-40"
+                    />
+                  </th>
+                  <th className="p-3.5 pl-2">Customer Name</th>
                   <th className="p-3.5">Mobile Phone</th>
                   <th className="p-3.5 text-center">Orders</th>
                   <th className="p-3.5 text-right">Total Spent</th>
@@ -223,13 +299,14 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({
               <tbody className="divide-y divide-[#D9EDFC]/60">
                 {filteredCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-[#718096]">
+                    <td colSpan={8} className="p-8 text-center text-[#718096]">
                       No customers found matching "{search}".
                     </td>
                   </tr>
                 ) : (
                   filteredCustomers.map((cust) => {
                     const isSelected = selectedCustomer?.id === cust.id;
+                    const isChecked = selectedIdSet.has(cust.id);
                     const matchedInvCount = getCustomerInvoices(cust, invoices).length;
                     const displayOrders = Math.max(cust.totalOrders || 0, matchedInvCount);
                     return (
@@ -241,12 +318,27 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({
                           setDetailTab('orders');
                         }}
                         className={`transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#B9E3FF]/30 font-semibold'
-                            : 'hover:bg-[#F2F9FF]/40'
+                          isChecked
+                            ? 'bg-red-50/40 hover:bg-red-50/60'
+                            : isSelected
+                              ? 'bg-[#B9E3FF]/30 font-semibold'
+                              : 'hover:bg-[#F2F9FF]/40'
                         }`}
                       >
-                        <td className="p-3.5 pl-5">
+                        <td
+                          className="p-3.5 pl-4 w-10"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`Select customer ${cust.name}`}
+                            checked={isChecked}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => toggleSelectCustomer(cust.id)}
+                            className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer"
+                          />
+                        </td>
+                        <td className="p-3.5 pl-2">
                           <span className="font-bold text-[#18324A] block">{cust.name}</span>
                           {cust.lastVisitedAt && (
                             <span className="text-[10px] text-[#718096]">
@@ -574,22 +666,27 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({
       {/* 6-Digit PIN Protected Delete Customer Modal */}
       <DeleteSalePinModal
         isOpen={Boolean(deleteTarget)}
-        mode={deleteTarget?.mode === 'all' ? 'all' : 'single'}
+        mode={deleteTarget?.mode || 'single'}
+        selectedCount={deleteTarget?.mode === 'multiple' ? deleteTarget.ids.length : undefined}
         entitySingular="Customer"
         entityPlural="Customers"
         targetLabel={
           deleteTarget?.mode === 'all'
             ? `All ${customers.length} Saved Customer${customers.length === 1 ? '' : 's'}`
-            : deleteTarget?.mode === 'single'
-              ? `${deleteTarget.customer.name} (${deleteTarget.customer.phone})`
-              : ''
+            : deleteTarget?.mode === 'multiple'
+              ? `${deleteTarget.ids.length} Selected Customer${deleteTarget.ids.length === 1 ? '' : 's'}`
+              : deleteTarget?.mode === 'single'
+                ? `${deleteTarget.customer.name} (${deleteTarget.customer.phone})`
+                : ''
         }
         targetSubtext={
           deleteTarget?.mode === 'all'
             ? 'Permanently removes all customer profiles and their ledger transactions.'
-            : deleteTarget?.mode === 'single'
-              ? `Orders: ${deleteTarget.customer.totalOrders || 0} · Spent: ${formatCurrency(deleteTarget.customer.totalSpend || 0, settings.currency)}`
-              : undefined
+            : deleteTarget?.mode === 'multiple'
+              ? 'Permanently removes the selected customer profiles and their ledger transactions.'
+              : deleteTarget?.mode === 'single'
+                ? `Orders: ${deleteTarget.customer.totalOrders || 0} · Spent: ${formatCurrency(deleteTarget.customer.totalSpend || 0, settings.currency)}`
+                : undefined
         }
         expectedPin={settings.salesDeletePin || '123456'}
         onClose={() => setDeleteTarget(null)}
@@ -598,11 +695,19 @@ export const CustomerManagement: React.FC<CustomerManagementProps> = ({
           if (deleteTarget.mode === 'all') {
             await onDeleteAllCustomers();
             setSelectedCustomerId(null);
+            setSelectedCustomerIds([]);
+          } else if (deleteTarget.mode === 'multiple') {
+            await onDeleteCustomers(deleteTarget.ids);
+            if (selectedCustomerId && deleteTarget.ids.includes(selectedCustomerId)) {
+              setSelectedCustomerId(null);
+            }
+            setSelectedCustomerIds([]);
           } else {
             await onDeleteCustomer(deleteTarget.customer.id);
             if (selectedCustomer?.id === deleteTarget.customer.id) {
               setSelectedCustomerId(null);
             }
+            setSelectedCustomerIds((prev) => prev.filter((id) => id !== deleteTarget.customer.id));
           }
         }}
       />

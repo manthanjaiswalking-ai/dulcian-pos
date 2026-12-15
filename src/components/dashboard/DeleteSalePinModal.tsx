@@ -9,7 +9,8 @@ import { posAudio } from '../../utils/audio';
 
 interface DeleteSalePinModalProps {
   isOpen: boolean;
-  mode: 'single' | 'all';
+  mode: 'single' | 'multiple' | 'all';
+  selectedCount?: number;
   entitySingular?: string;
   entityPlural?: string;
   targetLabel: string;
@@ -22,6 +23,7 @@ interface DeleteSalePinModalProps {
 export const DeleteSalePinModal: React.FC<DeleteSalePinModalProps> = ({
   isOpen,
   mode,
+  selectedCount,
   entitySingular = 'Sale',
   entityPlural = 'Sales',
   targetLabel,
@@ -93,7 +95,11 @@ export const DeleteSalePinModal: React.FC<DeleteSalePinModalProps> = ({
             </div>
             <div>
               <h3 className="font-display font-bold text-base text-[#18324A]">
-                {mode === 'all' ? `Remove All ${entityPlural}` : `Remove ${entitySingular}`}
+                {mode === 'all'
+                  ? `Remove All ${entityPlural}`
+                  : mode === 'multiple'
+                    ? `Remove ${selectedCount || ''} Selected ${entityPlural}`
+                    : `Remove ${entitySingular}`}
               </h3>
               <p className="text-[11px] text-[#718096]">
                 6-digit secret code required to confirm deletion
@@ -117,7 +123,7 @@ export const DeleteSalePinModal: React.FC<DeleteSalePinModalProps> = ({
               <p className="font-bold text-[#18324A]">{targetLabel}</p>
               {targetSubtext && <p className="text-[#718096] mt-0.5">{targetSubtext}</p>}
               <p className="text-[11px] text-[#E85D5D] font-semibold mt-1">
-                This action permanently deletes the record{mode === 'all' ? 's' : ''} across all synced devices.
+                This action permanently deletes the record{mode !== 'single' ? 's' : ''} across all synced devices.
               </p>
             </div>
           </div>
@@ -187,7 +193,9 @@ export const DeleteSalePinModal: React.FC<DeleteSalePinModalProps> = ({
                   ? 'Removing...'
                   : mode === 'all'
                     ? `Confirm Remove All`
-                    : `Confirm Remove ${entitySingular}`}
+                    : mode === 'multiple'
+                      ? `Confirm Remove (${selectedCount || 0})`
+                      : `Confirm Remove ${entitySingular}`}
               </span>
             </button>
           </div>

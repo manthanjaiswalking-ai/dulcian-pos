@@ -14,9 +14,11 @@ import {
   cloudUpdateInvoice,
   cloudUpdateKitchenStatus,
   cloudDeleteInvoice,
+  cloudDeleteInvoices,
   cloudDeleteAllInvoices,
   cloudUpsertProduct,
   cloudDeleteProduct,
+  cloudDeleteProducts,
   cloudBulkUpsertProducts,
   cloudUpsertCategory,
   cloudDeleteCategory,
@@ -26,10 +28,12 @@ import {
   cloudCreatePurchaseOrder,
   cloudUpsertCustomer,
   cloudDeleteCustomer,
+  cloudDeleteCustomers,
   cloudDeleteAllCustomers,
   cloudRecordCustomerPayment,
   cloudUpsertExpense,
   cloudDeleteExpense,
+  cloudDeleteExpenses,
   cloudDeleteAllExpenses,
   cloudSaveSettings,
   cloudReplaceStoreFromSnapshot,
@@ -362,6 +366,16 @@ export default function App() {
     }
   };
 
+  const handleDeleteInvoices = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (uid) {
+      await cloudDeleteInvoices(uid, ids);
+    } else {
+      await db.deleteInvoices(ids);
+      await loadData();
+    }
+  };
+
   const handleDeleteAllInvoices = async () => {
     if (uid) {
       await cloudDeleteAllInvoices(uid);
@@ -387,6 +401,16 @@ export default function App() {
       await cloudDeleteProduct(uid, id);
     } else {
       await db.deleteProduct(id);
+      await loadData();
+    }
+  };
+
+  const handleDeleteProducts = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (uid) {
+      await cloudDeleteProducts(uid, ids);
+    } else {
+      await db.deleteProducts(ids);
       await loadData();
     }
   };
@@ -488,6 +512,16 @@ export default function App() {
     }
   };
 
+  const handleDeleteCustomers = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (uid) {
+      await cloudDeleteCustomers(uid, ids);
+    } else {
+      await db.deleteCustomers(ids);
+      await loadData();
+    }
+  };
+
   const handleDeleteAllCustomers = async () => {
     if (uid) {
       await cloudDeleteAllCustomers(uid);
@@ -529,6 +563,16 @@ export default function App() {
       await cloudDeleteExpense(uid, id);
     } else {
       await db.deleteExpense(id);
+      await loadData();
+    }
+  };
+
+  const handleDeleteExpenses = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (uid) {
+      await cloudDeleteExpenses(uid, ids);
+    } else {
+      await db.deleteExpenses(ids);
       await loadData();
     }
   };
@@ -651,6 +695,7 @@ export default function App() {
             onNavigateToInventory={() => setActiveTab('inventory')}
             onUpdateInvoice={handleUpdateInvoice}
             onDeleteInvoice={handleDeleteInvoice}
+            onDeleteInvoices={handleDeleteInvoices}
             onDeleteAllInvoices={handleDeleteAllInvoices}
           />
         )}
@@ -662,6 +707,7 @@ export default function App() {
             settings={settings}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}
+            onDeleteProducts={handleDeleteProducts}
             onSaveCategory={handleSaveCategory}
             onDeleteCategory={handleDeleteCategory}
             onBulkImportProducts={handleBulkImportProducts}
@@ -691,6 +737,7 @@ export default function App() {
             settings={settings}
             onSaveCustomer={handleSaveCustomer}
             onDeleteCustomer={handleDeleteCustomer}
+            onDeleteCustomers={handleDeleteCustomers}
             onDeleteAllCustomers={handleDeleteAllCustomers}
             onRecordPayment={handleRecordCustomerPayment}
           />
@@ -709,6 +756,7 @@ export default function App() {
             settings={settings}
             onSaveExpense={handleSaveExpense}
             onDeleteExpense={handleDeleteExpense}
+            onDeleteExpenses={handleDeleteExpenses}
             onDeleteAllExpenses={handleDeleteAllExpenses}
           />
         )}
@@ -721,6 +769,8 @@ export default function App() {
             expenses={expenses}
             settings={settings}
             onUpdateInvoice={handleUpdateInvoice}
+            onDeleteInvoice={handleDeleteInvoice}
+            onDeleteInvoices={handleDeleteInvoices}
           />
         )}
 

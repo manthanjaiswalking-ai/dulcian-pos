@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   Plus,
   Search,
@@ -22,6 +22,7 @@ import { Product, Category, ProductVariant, ProductAddon, BusinessSettings } fro
 import { formatCurrency } from '../../utils/receiptGenerator';
 import { exportProductsCSV, parseProductsCSV } from '../../utils/csvExport';
 import { posAudio } from '../../utils/audio';
+import { DeleteSalePinModal } from '../dashboard/DeleteSalePinModal';
 
 interface MenuManagementProps {
   products: Product[];
@@ -29,6 +30,7 @@ interface MenuManagementProps {
   settings: BusinessSettings;
   onSaveProduct: (product: Product) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
+  onDeleteProducts: (ids: string[]) => Promise<void>;
   onSaveCategory: (cat: Category) => Promise<void>;
   onDeleteCategory: (id: string) => Promise<void>;
   onBulkImportProducts: (imported: Product[]) => Promise<void>;
@@ -40,6 +42,7 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
   settings,
   onSaveProduct,
   onDeleteProduct,
+  onDeleteProducts,
   onSaveCategory,
   onDeleteCategory,
   onBulkImportProducts
@@ -51,6 +54,12 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
   const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [csvStatusMessage, setCsvStatusMessage] = useState<string | null>(null);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { mode: 'single'; product: Product }
+    | { mode: 'multiple'; ids: string[] }
+    | null
+  >(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -94,6 +103,34 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
       p.description?.toLowerCase().includes(search.toLowerCase());
     return matchesCat && matchesSearch;
   });
+
+  // Multi-select state derived safely against existing products
+  const existingProductIdSet = useMemo(() => new Set(products.map((p) => p.id)), [products]);
+  const validSelectedIds = useMemo(
+    () => selectedProductIds.filter((id) => existingProductIdSet.has(id)),
+    [selectedProductIds, existingProductIdSet]
+  );
+  const selectedIdSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
+
+  const allFilteredSelected =
+    filteredProducts.length > 0 &&
+    filteredProducts.every((p) => selectedIdSet.has(p.id));
+
+  const toggleSelectProduct = (id: string) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const visibleIds = filteredProducts.map((p) => p.id);
+    if (allFilteredSelected) {
+      const removeSet = new Set(visibleIds);
+      setSelectedProductIds((prev) => prev.filter((id) => !removeSet.has(id)));
+    } else {
+      setSelectedProductIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
 
   // Handle CSV Import
   const handleCSVUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -320,11 +357,53 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
 
       {/* Products Table */}
       <div className="bg-white border border-[#D9EDFC] rounded-2xl shadow-xs overflow-hidden">
+        {/* Multi-Select Bulk Action Bar */}
+        {validSelectedIds.length > 0 && (
+          <div className="px-4 sm:px-5 py-3 bg-red-50/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2.5">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-red-200 font-bold text-xs text-[#18324A]">
+              {validSelectedIds.length} {validSelectedIds.length === 1 ? 'food item' : 'food items'} selected
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  posAudio.playClick();
+                  setSelectedProductIds([]);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#718096] hover:text-[#18324A] font-bold text-xs cursor-pointer"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  posAudio.playClick();
+                  setDeleteTarget({ mode: 'multiple', ids: validSelectedIds });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D5D] hover:bg-red-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({validSelectedIds.length})</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#F2F9FF] border-b border-[#D9EDFC] text-[#718096] font-bold">
-                <th className="p-3.5 pl-5">Food Item</th>
+                <th className="p-3.5 pl-4 w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all food items"
+                    checked={allFilteredSelected}
+                    disabled={filteredProducts.length === 0}
+                    onChange={toggleSelectAllFiltered}
+                    className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer disabled:opacity-40"
+                  />
+                </th>
+                <th className="p-3.5 pl-2">Food Item</th>
                 <th className="p-3.5">Category</th>
                 <th className="p-3.5 text-right">Selling Price</th>
                 <th className="p-3.5 text-right">Cost Price</th>
@@ -337,7 +416,7 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
             <tbody className="divide-y divide-[#D9EDFC]/60">
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-[#718096]">
+                  <td colSpan={9} className="p-8 text-center text-[#718096]">
                     No products found matching your search.
                   </td>
                 </tr>
@@ -346,9 +425,24 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
                   const cat = categories.find((c) => c.id === p.categoryId);
                   const { main, sub } = getCategoryPath(p.categoryId);
                   const isLow = p.trackStock && p.stockQty <= p.minStockAlert;
+                  const isChecked = selectedIdSet.has(p.id);
                   return (
-                    <tr key={p.id} className="hover:bg-[#F2F9FF]/40 transition-colors">
-                      <td className="p-3.5 pl-5">
+                    <tr
+                      key={p.id}
+                      className={`transition-colors ${
+                        isChecked ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-[#F2F9FF]/40'
+                      }`}
+                    >
+                      <td className="p-3.5 pl-4 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select food item ${p.name}`}
+                          checked={isChecked}
+                          onChange={() => toggleSelectProduct(p.id)}
+                          className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-3.5 pl-2">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#F2F9FF] border border-[#D9EDFC] shrink-0 flex items-center justify-center">
                             {p.image ? (
@@ -456,14 +550,13 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
-                            onClick={async () => {
-                              if (confirm(`Are you sure you want to delete "${p.name}"?`)) {
-                                posAudio.playClick();
-                                await onDeleteProduct(p.id);
-                              }
+                            type="button"
+                            onClick={() => {
+                              posAudio.playClick();
+                              setDeleteTarget({ mode: 'single', product: p });
                             }}
                             className="p-1.5 text-[#718096] hover:text-[#E85D5D] hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                            title="Delete Product"
+                            title="Delete Product (6-Digit PIN)"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -505,6 +598,41 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
           onDeleteCategory={onDeleteCategory}
         />
       )}
+
+      {/* 6-Digit PIN Protected Delete Product(s) Modal */}
+      <DeleteSalePinModal
+        isOpen={Boolean(deleteTarget)}
+        mode={deleteTarget?.mode === 'multiple' ? 'multiple' : 'single'}
+        selectedCount={deleteTarget?.mode === 'multiple' ? deleteTarget.ids.length : undefined}
+        entitySingular="Food Item"
+        entityPlural="Food Items"
+        targetLabel={
+          deleteTarget?.mode === 'multiple'
+            ? `${deleteTarget.ids.length} Selected Food Item${deleteTarget.ids.length === 1 ? '' : 's'}`
+            : deleteTarget?.mode === 'single'
+              ? `${deleteTarget.product.name} (${formatCurrency(deleteTarget.product.price, settings.currency)})`
+              : ''
+        }
+        targetSubtext={
+          deleteTarget?.mode === 'multiple'
+            ? 'Permanently removes the selected menu items from this device and synced cloud devices.'
+            : deleteTarget?.mode === 'single'
+              ? 'This menu item will be removed from POS billing across all synced devices.'
+              : undefined
+        }
+        expectedPin={settings.salesDeletePin || '123456'}
+        onClose={() => setDeleteTarget(null)}
+        onVerifiedConfirm={async () => {
+          if (!deleteTarget) return;
+          if (deleteTarget.mode === 'multiple') {
+            await onDeleteProducts(deleteTarget.ids);
+            setSelectedProductIds([]);
+          } else {
+            await onDeleteProduct(deleteTarget.product.id);
+            setSelectedProductIds((prev) => prev.filter((id) => id !== deleteTarget.product.id));
+          }
+        }}
+      />
     </div>
   );
 };

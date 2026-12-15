@@ -510,6 +510,18 @@ export class POSDatabase {
     await deleteFromStore('products', id);
   }
 
+  public async deleteProducts(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('products', 'readwrite');
+      const store = tx.objectStore('products');
+      ids.forEach((id) => store.delete(id));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   public async adjustProductStock(
     productId: string,
     quantityChange: number,
@@ -715,6 +727,18 @@ export class POSDatabase {
     await deleteFromStore('invoices', id);
   }
 
+  public async deleteInvoices(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('invoices', 'readwrite');
+      const store = tx.objectStore('invoices');
+      ids.forEach((id) => store.delete(id));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   public async deleteAllInvoices(): Promise<void> {
     await clearStore('invoices');
   }
@@ -796,6 +820,24 @@ export class POSDatabase {
     }
   }
 
+  public async deleteCustomers(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const txns = await getAllFromStore<CustomerTransaction>('customer_transactions');
+    const matchingTxnIds = txns.filter((t) => idSet.has(t.customerId)).map((t) => t.id);
+
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['customers', 'customer_transactions'], 'readwrite');
+      const custStore = tx.objectStore('customers');
+      const txnStore = tx.objectStore('customer_transactions');
+      ids.forEach((id) => custStore.delete(id));
+      matchingTxnIds.forEach((txnId) => txnStore.delete(txnId));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   public async deleteAllCustomers(): Promise<void> {
     await clearStore('customers');
     await clearStore('customer_transactions');
@@ -846,6 +888,18 @@ export class POSDatabase {
 
   public async deleteExpense(id: string): Promise<void> {
     await deleteFromStore('expenses', id);
+  }
+
+  public async deleteExpenses(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('expenses', 'readwrite');
+      const store = tx.objectStore('expenses');
+      ids.forEach((id) => store.delete(id));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
   }
 
   public async deleteAllExpenses(): Promise<void> {

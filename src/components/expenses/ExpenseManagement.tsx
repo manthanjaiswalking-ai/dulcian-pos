@@ -27,6 +27,7 @@ interface ExpenseManagementProps {
   settings: BusinessSettings;
   onSaveExpense: (expense: Expense) => Promise<void>;
   onDeleteExpense: (id: string) => Promise<void>;
+  onDeleteExpenses: (ids: string[]) => Promise<void>;
   onDeleteAllExpenses: () => Promise<void>;
 }
 
@@ -46,13 +47,18 @@ export const ExpenseManagement: React.FC<ExpenseManagementProps> = ({
   settings,
   onSaveExpense,
   onDeleteExpense,
+  onDeleteExpenses,
   onDeleteAllExpenses
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [selectedExpenseIds, setSelectedExpenseIds] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<
-    { mode: 'single'; expense: Expense } | { mode: 'all' } | null
+    | { mode: 'single'; expense: Expense }
+    | { mode: 'multiple'; ids: string[]; totalAmount: number }
+    | { mode: 'all' }
+    | null
   >(null);
 
   // Filtered expenses
@@ -71,6 +77,43 @@ export const ExpenseManagement: React.FC<ExpenseManagementProps> = ({
   const totalAmount = useMemo(() => {
     return filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
   }, [filteredExpenses]);
+
+  // Multi-select state derived safely against existing expenses
+  const existingExpenseIdSet = useMemo(() => new Set(expenses.map((e) => e.id)), [expenses]);
+  const validSelectedIds = useMemo(
+    () => selectedExpenseIds.filter((id) => existingExpenseIdSet.has(id)),
+    [selectedExpenseIds, existingExpenseIdSet]
+  );
+  const selectedIdSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
+
+  const selectedExpensesTotal = useMemo(
+    () =>
+      expenses.reduce(
+        (sum, exp) => (selectedIdSet.has(exp.id) ? sum + exp.amount : sum),
+        0
+      ),
+    [expenses, selectedIdSet]
+  );
+
+  const allFilteredSelected =
+    filteredExpenses.length > 0 &&
+    filteredExpenses.every((exp) => selectedIdSet.has(exp.id));
+
+  const toggleSelectExpense = (id: string) => {
+    setSelectedExpenseIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const visibleIds = filteredExpenses.map((e) => e.id);
+    if (allFilteredSelected) {
+      const removeSet = new Set(visibleIds);
+      setSelectedExpenseIds((prev) => prev.filter((id) => !removeSet.has(id)));
+    } else {
+      setSelectedExpenseIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
 
   // Breakdown by category
   const categoryBreakdown = useMemo(() => {
@@ -236,11 +279,62 @@ export const ExpenseManagement: React.FC<ExpenseManagementProps> = ({
 
       {/* Expenses Table */}
       <div className="bg-white border border-[#D9EDFC] rounded-2xl shadow-xs overflow-hidden">
+        {/* Multi-Select Bulk Action Bar */}
+        {validSelectedIds.length > 0 && (
+          <div className="px-4 sm:px-5 py-3 bg-red-50/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-red-200 font-bold text-[#18324A]">
+                {validSelectedIds.length} {validSelectedIds.length === 1 ? 'expense' : 'expenses'} selected
+              </span>
+              <span className="font-mono-numbers font-extrabold text-[#18324A]">
+                Total: {formatCurrency(selectedExpensesTotal, settings.currency)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  posAudio.playClick();
+                  setSelectedExpenseIds([]);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#718096] hover:text-[#18324A] font-bold text-xs cursor-pointer"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  posAudio.playClick();
+                  setDeleteTarget({
+                    mode: 'multiple',
+                    ids: validSelectedIds,
+                    totalAmount: selectedExpensesTotal
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D5D] hover:bg-red-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({validSelectedIds.length})</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#F2F9FF] border-b border-[#D9EDFC] text-[#718096] font-bold">
-                <th className="p-3.5 pl-5">Date</th>
+                <th className="p-3.5 pl-4 w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all expenses"
+                    checked={allFilteredSelected}
+                    disabled={filteredExpenses.length === 0}
+                    onChange={toggleSelectAllFiltered}
+                    className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer disabled:opacity-40"
+                  />
+                </th>
+                <th className="p-3.5 pl-2">Date</th>
                 <th className="p-3.5">Category</th>
                 <th className="p-3.5">Description</th>
                 <th className="p-3.5">Paid To</th>
@@ -252,40 +346,57 @@ export const ExpenseManagement: React.FC<ExpenseManagementProps> = ({
             <tbody className="divide-y divide-[#D9EDFC]/60">
               {filteredExpenses.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-[#718096]">
+                  <td colSpan={8} className="p-8 text-center text-[#718096]">
                     No expenses logged for this filter. Click "Add New Expense" to record outlays.
                   </td>
                 </tr>
               ) : (
-                filteredExpenses.map((exp) => (
-                  <tr key={exp.id} className="hover:bg-[#F2F9FF]/40 transition-colors">
-                    <td className="p-3.5 pl-5 text-[#718096]">{formatDateTime(exp.date)}</td>
-                    <td className="p-3.5 font-bold text-[#18324A]">{exp.categoryName}</td>
-                    <td className="p-3.5 text-[#18324A]">{exp.description}</td>
-                    <td className="p-3.5 text-[#718096]">{exp.paidTo || '—'}</td>
-                    <td className="p-3.5">
-                      <span className="uppercase text-[10px] font-bold bg-[#B9E3FF]/30 text-[#18324A] px-2 py-0.5 rounded-full border border-[#78C7F7]/60">
-                        {exp.paymentMethod}
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-right font-mono-numbers font-extrabold text-sm text-[#18324A]">
-                      {formatCurrency(exp.amount, settings.currency)}
-                    </td>
-                    <td className="p-3.5 text-right pr-5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          posAudio.playClick();
-                          setDeleteTarget({ mode: 'single', expense: exp });
-                        }}
-                        className="p-1.5 rounded-lg border border-red-200 bg-white text-[#E85D5D] hover:bg-red-50 transition-colors cursor-pointer"
-                        title="Remove Expense (6-Digit PIN)"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                filteredExpenses.map((exp) => {
+                  const isChecked = selectedIdSet.has(exp.id);
+                  return (
+                    <tr
+                      key={exp.id}
+                      className={`transition-colors ${
+                        isChecked ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-[#F2F9FF]/40'
+                      }`}
+                    >
+                      <td className="p-3.5 pl-4 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select expense ${exp.description}`}
+                          checked={isChecked}
+                          onChange={() => toggleSelectExpense(exp.id)}
+                          className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-3.5 pl-2 text-[#718096]">{formatDateTime(exp.date)}</td>
+                      <td className="p-3.5 font-bold text-[#18324A]">{exp.categoryName}</td>
+                      <td className="p-3.5 text-[#18324A]">{exp.description}</td>
+                      <td className="p-3.5 text-[#718096]">{exp.paidTo || '—'}</td>
+                      <td className="p-3.5">
+                        <span className="uppercase text-[10px] font-bold bg-[#B9E3FF]/30 text-[#18324A] px-2 py-0.5 rounded-full border border-[#78C7F7]/60">
+                          {exp.paymentMethod}
+                        </span>
+                      </td>
+                      <td className="p-3.5 text-right font-mono-numbers font-extrabold text-sm text-[#18324A]">
+                        {formatCurrency(exp.amount, settings.currency)}
+                      </td>
+                      <td className="p-3.5 text-right pr-5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            posAudio.playClick();
+                            setDeleteTarget({ mode: 'single', expense: exp });
+                          }}
+                          className="p-1.5 rounded-lg border border-red-200 bg-white text-[#E85D5D] hover:bg-red-50 transition-colors cursor-pointer"
+                          title="Remove Expense (6-Digit PIN)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -308,22 +419,30 @@ export const ExpenseManagement: React.FC<ExpenseManagementProps> = ({
       {/* 6-Digit PIN Protected Delete Expense Modal */}
       <DeleteSalePinModal
         isOpen={Boolean(deleteTarget)}
-        mode={deleteTarget?.mode === 'all' ? 'all' : 'single'}
+        mode={deleteTarget?.mode || 'single'}
+        selectedCount={deleteTarget?.mode === 'multiple' ? deleteTarget.ids.length : undefined}
         entitySingular="Expense"
         entityPlural="Expenses"
         targetLabel={
           deleteTarget?.mode === 'all'
             ? `All ${expenses.length} Expense Record${expenses.length === 1 ? '' : 's'}`
-            : deleteTarget?.mode === 'single'
-              ? `${deleteTarget.expense.categoryName} · ${formatCurrency(deleteTarget.expense.amount, settings.currency)}`
-              : ''
+            : deleteTarget?.mode === 'multiple'
+              ? `${deleteTarget.ids.length} Selected Expense${deleteTarget.ids.length === 1 ? '' : 's'} (${formatCurrency(
+                  deleteTarget.totalAmount,
+                  settings.currency
+                )})`
+              : deleteTarget?.mode === 'single'
+                ? `${deleteTarget.expense.categoryName} · ${formatCurrency(deleteTarget.expense.amount, settings.currency)}`
+                : ''
         }
         targetSubtext={
           deleteTarget?.mode === 'all'
             ? 'Permanently clears all expense entries from this device and synced cloud devices.'
-            : deleteTarget?.mode === 'single'
-              ? `${deleteTarget.expense.description} · ${formatDateTime(deleteTarget.expense.date)}`
-              : undefined
+            : deleteTarget?.mode === 'multiple'
+              ? 'Permanently clears the selected expense entries from this device and synced cloud devices.'
+              : deleteTarget?.mode === 'single'
+                ? `${deleteTarget.expense.description} · ${formatDateTime(deleteTarget.expense.date)}`
+                : undefined
         }
         expectedPin={settings.salesDeletePin || '123456'}
         onClose={() => setDeleteTarget(null)}
@@ -331,8 +450,13 @@ export const ExpenseManagement: React.FC<ExpenseManagementProps> = ({
           if (!deleteTarget) return;
           if (deleteTarget.mode === 'all') {
             await onDeleteAllExpenses();
+            setSelectedExpenseIds([]);
+          } else if (deleteTarget.mode === 'multiple') {
+            await onDeleteExpenses(deleteTarget.ids);
+            setSelectedExpenseIds([]);
           } else {
             await onDeleteExpense(deleteTarget.expense.id);
+            setSelectedExpenseIds((prev) => prev.filter((id) => id !== deleteTarget.expense.id));
           }
         }}
       />

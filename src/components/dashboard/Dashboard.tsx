@@ -49,6 +49,7 @@ interface DashboardProps {
   onNavigateToInventory: () => void;
   onUpdateInvoice: (previousInvoice: Invoice, updatedInvoice: Invoice) => Promise<void>;
   onDeleteInvoice: (id: string) => Promise<void>;
+  onDeleteInvoices: (ids: string[]) => Promise<void>;
   onDeleteAllInvoices: () => Promise<void>;
 }
 
@@ -61,12 +62,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onNavigateToInventory,
   onUpdateInvoice,
   onDeleteInvoice,
+  onDeleteInvoices,
   onDeleteAllInvoices
 }) => {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<
-    { mode: 'single'; invoice: Invoice } | { mode: 'all' } | null
+    | { mode: 'single'; invoice: Invoice }
+    | { mode: 'multiple'; ids: string[]; totalAmount: number }
+    | { mode: 'all' }
+    | null
   >(null);
   const [trendRange, setTrendRange] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [orderPeriod, setOrderPeriod] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
@@ -355,6 +361,42 @@ export const Dashboard: React.FC<DashboardProps> = ({
     orderPaymentFilter !== 'all' ||
     orderTypeFilter !== 'all' ||
     orderSearch.trim().length > 0;
+
+  // Multi-select state derived safely against existing invoices
+  const existingInvoiceIdSet = useMemo(() => new Set(invoices.map((i) => i.id)), [invoices]);
+  const validSelectedIds = useMemo(
+    () => selectedInvoiceIds.filter((id) => existingInvoiceIdSet.has(id)),
+    [selectedInvoiceIds, existingInvoiceIdSet]
+  );
+  const selectedIdSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
+
+  const selectedOrdersTotal = useMemo(
+    () =>
+      invoices.reduce(
+        (sum, inv) => (selectedIdSet.has(inv.id) ? sum + inv.grandTotal : sum),
+        0
+      ),
+    [invoices, selectedIdSet]
+  );
+
+  const allDisplayedSelected =
+    displayedOrders.length > 0 && displayedOrders.every((inv) => selectedIdSet.has(inv.id));
+
+  const toggleSelectInvoice = (id: string) => {
+    setSelectedInvoiceIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllDisplayed = () => {
+    const displayedIds = displayedOrders.map((inv) => inv.id);
+    if (allDisplayedSelected) {
+      const removeSet = new Set(displayedIds);
+      setSelectedInvoiceIds((prev) => prev.filter((id) => !removeSet.has(id)));
+    } else {
+      setSelectedInvoiceIds((prev) => Array.from(new Set([...prev, ...displayedIds])));
+    }
+  };
 
   return (
     <div className="max-w-[1700px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
@@ -912,12 +954,76 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
 
+        {/* Multi-Select Bulk Action Bar */}
+        {validSelectedIds.length > 0 && (
+          <div className="px-4 sm:px-5 py-3 bg-red-50/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-red-200 font-bold text-[#18324A]">
+                {validSelectedIds.length} {validSelectedIds.length === 1 ? 'bill' : 'bills'} selected
+              </span>
+              <span className="font-mono-numbers font-extrabold text-[#18324A]">
+                Total: {formatCurrency(selectedOrdersTotal, settings.currency)}
+              </span>
+              {filteredOrders.length > displayedOrders.length &&
+                validSelectedIds.length < filteredOrders.length && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      posAudio.playClick();
+                      setSelectedInvoiceIds(filteredOrders.map((inv) => inv.id));
+                    }}
+                    className="text-[#55B5F0] hover:text-[#18324A] font-bold underline cursor-pointer"
+                  >
+                    Select all {filteredOrders.length} filtered
+                  </button>
+                )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  posAudio.playClick();
+                  setSelectedInvoiceIds([]);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#718096] hover:text-[#18324A] font-bold text-xs cursor-pointer"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  posAudio.playClick();
+                  setDeleteTarget({
+                    mode: 'multiple',
+                    ids: validSelectedIds,
+                    totalAmount: selectedOrdersTotal
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D5D] hover:bg-red-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({validSelectedIds.length})</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Orders Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#F2F9FF] border-b border-[#D9EDFC] text-[#718096] font-bold">
-                <th className="p-3.5 pl-5">Bill No</th>
+                <th className="p-3.5 pl-4 w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible orders"
+                    checked={allDisplayedSelected}
+                    disabled={displayedOrders.length === 0}
+                    onChange={toggleSelectAllDisplayed}
+                    className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer disabled:opacity-40"
+                  />
+                </th>
+                <th className="p-3.5 pl-2">Bill No</th>
                 <th className="p-3.5">Date & Time</th>
                 <th className="p-3.5">Customer</th>
                 <th className="p-3.5">Items</th>
@@ -929,7 +1035,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <tbody className="divide-y divide-[#D9EDFC]/60">
               {displayedOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-10 text-center">
+                  <td colSpan={8} className="p-10 text-center">
                     <p className="text-sm font-bold text-[#18324A]">No matching orders found</p>
                     <p className="text-xs text-[#718096] mt-1">
                       {hasActiveOrderFilters
@@ -958,9 +1064,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   const totalQty = inv.items.reduce((sum, i) => sum + i.quantity, 0);
                   const hasPhone = Boolean(inv.customerPhone && inv.customerPhone.trim());
                   const isTakeaway = inv.orderType === 'takeaway';
+                  const isChecked = selectedIdSet.has(inv.id);
                   return (
-                    <tr key={inv.id} className="hover:bg-[#F2F9FF]/50 transition-colors">
-                      <td className="p-3.5 pl-5 whitespace-nowrap">
+                    <tr
+                      key={inv.id}
+                      className={`transition-colors ${
+                        isChecked ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-[#F2F9FF]/50'
+                      }`}
+                    >
+                      <td className="p-3.5 pl-4 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select bill ${inv.invoiceNumber}`}
+                          checked={isChecked}
+                          onChange={() => toggleSelectInvoice(inv.id)}
+                          className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-3.5 pl-2 whitespace-nowrap">
                         <span className="font-mono-numbers font-bold text-[#55B5F0] block">
                           {inv.invoiceNumber}
                         </span>
@@ -1125,23 +1246,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <DeleteSalePinModal
         isOpen={!!deleteTarget}
         mode={deleteTarget?.mode || 'single'}
+        selectedCount={deleteTarget?.mode === 'multiple' ? deleteTarget.ids.length : undefined}
+        entitySingular="Bill"
+        entityPlural="Bills"
         targetLabel={
           deleteTarget?.mode === 'single'
             ? `Remove Bill #${deleteTarget.invoice.invoiceNumber} (${formatCurrency(
                 deleteTarget.invoice.grandTotal,
                 settings.currency
               )})`
-            : `Remove ALL ${invoices.length} Sales Bills (${formatCurrency(
-                orderStats.totalRevenue,
-                settings.currency
-              )})`
+            : deleteTarget?.mode === 'multiple'
+              ? `Remove ${deleteTarget.ids.length} Selected Bill${deleteTarget.ids.length === 1 ? '' : 's'} (${formatCurrency(
+                  deleteTarget.totalAmount,
+                  settings.currency
+                )})`
+              : `Remove ALL ${invoices.length} Sales Bills (${formatCurrency(
+                  orderStats.totalRevenue,
+                  settings.currency
+                )})`
         }
         targetSubtext={
           deleteTarget?.mode === 'single'
             ? `${deleteTarget.invoice.customerName || 'Walk-in Guest'} · ${formatDateTime(
                 deleteTarget.invoice.date
               )}`
-            : 'Every recorded order and sales entry will be permanently removed.'
+            : deleteTarget?.mode === 'multiple'
+              ? 'Only the selected bills will be permanently removed from this device and synced devices.'
+              : 'Every recorded order and sales entry will be permanently removed.'
         }
         expectedPin={settings.salesDeletePin || '123456'}
         onClose={() => setDeleteTarget(null)}
@@ -1149,8 +1280,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
           if (!deleteTarget) return;
           if (deleteTarget.mode === 'single') {
             await onDeleteInvoice(deleteTarget.invoice.id);
+            setSelectedInvoiceIds((prev) => prev.filter((id) => id !== deleteTarget.invoice.id));
+          } else if (deleteTarget.mode === 'multiple') {
+            await onDeleteInvoices(deleteTarget.ids);
+            setSelectedInvoiceIds([]);
           } else {
             await onDeleteAllInvoices();
+            setSelectedInvoiceIds([]);
           }
         }}
       />

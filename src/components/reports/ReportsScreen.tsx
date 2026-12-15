@@ -20,6 +20,7 @@ import {
   IndianRupee,
   Sparkles,
   Edit3,
+  Trash2,
   X
 } from 'lucide-react';
 import {
@@ -40,6 +41,7 @@ import {
 import { exportSalesReportCSV } from '../../utils/csvExport';
 import { InvoiceModal } from '../pos/InvoiceModal';
 import { EditBillModal } from '../dashboard/EditBillModal';
+import { DeleteSalePinModal } from '../dashboard/DeleteSalePinModal';
 import { posAudio } from '../../utils/audio';
 
 interface ReportsScreenProps {
@@ -49,6 +51,8 @@ interface ReportsScreenProps {
   expenses: Expense[];
   settings: BusinessSettings;
   onUpdateInvoice: (previousInvoice: Invoice, updatedInvoice: Invoice) => Promise<void>;
+  onDeleteInvoice: (id: string) => Promise<void>;
+  onDeleteInvoices: (ids: string[]) => Promise<void>;
 }
 
 export const ReportsScreen: React.FC<ReportsScreenProps> = ({
@@ -57,7 +61,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   categories,
   expenses,
   settings,
-  onUpdateInvoice
+  onUpdateInvoice,
+  onDeleteInvoice,
+  onDeleteInvoices
 }) => {
   const todayStr = getTodayLocalDateKey();
   const [dateRange, setDateRange] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('today');
@@ -68,6 +74,12 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   >('sales');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { mode: 'single'; invoice: Invoice }
+    | { mode: 'multiple'; ids: string[]; totalAmount: number }
+    | null
+  >(null);
 
   const periodLabel = useMemo(() => {
     if (dateRange === 'today') return `Today (${formatShortDateLabel(todayStr)})`;
@@ -190,6 +202,41 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       categorySales
     };
   }, [invoices, expenses, dateRange, fromDate, toDate, todayStr]);
+
+  const visibleInvoiceIdSet = useMemo(
+    () => new Set(filteredData.invoices.map((inv) => inv.id)),
+    [filteredData.invoices]
+  );
+  const validSelectedIds = useMemo(
+    () => selectedInvoiceIds.filter((id) => visibleInvoiceIdSet.has(id)),
+    [selectedInvoiceIds, visibleInvoiceIdSet]
+  );
+  const selectedIdSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
+  const selectedTotalAmount = useMemo(
+    () =>
+      filteredData.invoices.reduce(
+        (sum, inv) => (selectedIdSet.has(inv.id) ? sum + inv.grandTotal : sum),
+        0
+      ),
+    [filteredData.invoices, selectedIdSet]
+  );
+  const allVisibleSelected =
+    filteredData.invoices.length > 0 &&
+    filteredData.invoices.every((inv) => selectedIdSet.has(inv.id));
+
+  const toggleSelectInvoice = (id: string) => {
+    setSelectedInvoiceIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedInvoiceIds([]);
+    } else {
+      setSelectedInvoiceIds(filteredData.invoices.map((inv) => inv.id));
+    }
+  };
 
   const handlePrint = () => {
     posAudio.playClick();
@@ -418,11 +465,62 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             </span>
           </div>
 
+          {/* Multi-Select Bulk Action Bar */}
+          {validSelectedIds.length > 0 && (
+            <div className="px-4 sm:px-5 py-3 bg-red-50/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2.5 no-print">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-red-200 font-bold text-[#18324A]">
+                  {validSelectedIds.length} {validSelectedIds.length === 1 ? 'bill' : 'bills'} selected
+                </span>
+                <span className="font-mono-numbers font-extrabold text-[#18324A]">
+                  Total: {formatCurrency(selectedTotalAmount, settings.currency)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    posAudio.playClick();
+                    setSelectedInvoiceIds([]);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#718096] hover:text-[#18324A] font-bold text-xs cursor-pointer"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    posAudio.playClick();
+                    setDeleteTarget({
+                      mode: 'multiple',
+                      ids: validSelectedIds,
+                      totalAmount: selectedTotalAmount
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D5D] hover:bg-red-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Selected ({validSelectedIds.length})</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="overflow-x-auto max-h-[600px]">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 bg-[#F2F9FF] border-b border-[#D9EDFC] text-[#718096] font-bold">
                 <tr>
-                  <th className="p-3.5 pl-5">Invoice #</th>
+                  <th className="p-3.5 pl-4 w-10 no-print">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all bills in report"
+                      checked={allVisibleSelected}
+                      disabled={filteredData.invoices.length === 0}
+                      onChange={toggleSelectAllVisible}
+                      className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer disabled:opacity-40"
+                    />
+                  </th>
+                  <th className="p-3.5 pl-2">Invoice #</th>
                   <th className="p-3.5">Date & Time</th>
                   <th className="p-3.5">Order Type</th>
                   <th className="p-3.5">Customer</th>
@@ -437,70 +535,98 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <tbody className="divide-y divide-[#D9EDFC]/60">
                 {filteredData.invoices.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="p-10 text-center text-[#718096]">
+                    <td colSpan={11} className="p-10 text-center text-[#718096]">
                       No bills found for <strong className="text-[#18324A]">{periodLabel}</strong>.
                     </td>
                   </tr>
                 ) : (
-                  filteredData.invoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-[#F2F9FF]/40 transition-colors">
-                      <td className="p-3.5 pl-5 font-mono-numbers font-bold text-[#55B5F0] whitespace-nowrap">
-                        {inv.invoiceNumber}
-                      </td>
-                      <td className="p-3.5 text-[#718096] whitespace-nowrap">{formatDateTime(inv.date)}</td>
-                      <td className="p-3.5 whitespace-nowrap">
-                        <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F2F9FF] text-[#18324A] border border-[#D9EDFC]">
-                          {formatOrderTypeLabel(inv.orderType)}
-                        </span>
-                      </td>
-                      <td className="p-3.5 font-bold text-[#18324A]">
-                        {inv.customerName || 'Walk-in'}
-                      </td>
-                      <td className="p-3.5 uppercase text-[10px] font-bold text-[#718096]">
-                        {inv.paymentMethod}
-                      </td>
-                      <td className="p-3.5 text-right font-mono-numbers text-[#718096]">
-                        {formatCurrency(inv.subtotal, settings.currency)}
-                      </td>
-                      <td className="p-3.5 text-right font-mono-numbers text-[#22A06B]">
-                        {inv.totalDiscount > 0 ? `-${formatCurrency(inv.totalDiscount, settings.currency)}` : '—'}
-                      </td>
-                      <td className="p-3.5 text-right font-mono-numbers font-extrabold text-[#18324A] text-sm">
-                        {formatCurrency(inv.grandTotal, settings.currency)}
-                      </td>
-                      <td className="p-3.5 text-right font-mono-numbers font-bold text-[#22A06B]">
-                        {formatCurrency(inv.profit || 0, settings.currency)}
-                      </td>
-                      <td className="p-3.5 text-right pr-5 whitespace-nowrap no-print">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              posAudio.playClick();
-                              setSelectedInvoice(inv);
-                            }}
-                            title="View & Print Bill"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-[11px] cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5 text-[#55B5F0]" />
-                            <span>View</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              posAudio.playClick();
-                              setEditingInvoice(inv);
-                            }}
-                            title="Edit Bill"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#78C7F7] bg-[#F2F9FF] hover:bg-[#E1F3FF] text-[#18324A] font-bold text-[11px] cursor-pointer"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-[#55B5F0]" />
-                            <span>Edit</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                  filteredData.invoices.map((inv) => {
+                    const isChecked = selectedIdSet.has(inv.id);
+                    return (
+                      <tr
+                        key={inv.id}
+                        className={`transition-colors ${
+                          isChecked ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-[#F2F9FF]/40'
+                        }`}
+                      >
+                        <td className="p-3.5 pl-4 w-10 no-print">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select invoice ${inv.invoiceNumber}`}
+                            checked={isChecked}
+                            onChange={() => toggleSelectInvoice(inv.id)}
+                            className="w-4 h-4 rounded accent-[#55B5F0] cursor-pointer"
+                          />
+                        </td>
+                        <td className="p-3.5 pl-2 font-mono-numbers font-bold text-[#55B5F0] whitespace-nowrap">
+                          {inv.invoiceNumber}
+                        </td>
+                        <td className="p-3.5 text-[#718096] whitespace-nowrap">{formatDateTime(inv.date)}</td>
+                        <td className="p-3.5 whitespace-nowrap">
+                          <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F2F9FF] text-[#18324A] border border-[#D9EDFC]">
+                            {formatOrderTypeLabel(inv.orderType)}
+                          </span>
+                        </td>
+                        <td className="p-3.5 font-bold text-[#18324A]">
+                          {inv.customerName || 'Walk-in'}
+                        </td>
+                        <td className="p-3.5 uppercase text-[10px] font-bold text-[#718096]">
+                          {inv.paymentMethod}
+                        </td>
+                        <td className="p-3.5 text-right font-mono-numbers text-[#718096]">
+                          {formatCurrency(inv.subtotal, settings.currency)}
+                        </td>
+                        <td className="p-3.5 text-right font-mono-numbers text-[#22A06B]">
+                          {inv.totalDiscount > 0 ? `-${formatCurrency(inv.totalDiscount, settings.currency)}` : '—'}
+                        </td>
+                        <td className="p-3.5 text-right font-mono-numbers font-extrabold text-[#18324A] text-sm">
+                          {formatCurrency(inv.grandTotal, settings.currency)}
+                        </td>
+                        <td className="p-3.5 text-right font-mono-numbers font-bold text-[#22A06B]">
+                          {formatCurrency(inv.profit || 0, settings.currency)}
+                        </td>
+                        <td className="p-3.5 text-right pr-5 whitespace-nowrap no-print">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                posAudio.playClick();
+                                setSelectedInvoice(inv);
+                              }}
+                              title="View & Print Bill"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-[11px] cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-[#55B5F0]" />
+                              <span>View</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                posAudio.playClick();
+                                setEditingInvoice(inv);
+                              }}
+                              title="Edit Bill"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#78C7F7] bg-[#F2F9FF] hover:bg-[#E1F3FF] text-[#18324A] font-bold text-[11px] cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5 text-[#55B5F0]" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                posAudio.playClick();
+                                setDeleteTarget({ mode: 'single', invoice: inv });
+                              }}
+                              title="Remove Bill (6-Digit PIN)"
+                              className="inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[#E85D5D] transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -762,6 +888,48 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         onClose={() => setEditingInvoice(null)}
         onSave={onUpdateInvoice}
         onSaveAndPrint={(updated) => setSelectedInvoice(updated)}
+      />
+
+      <DeleteSalePinModal
+        isOpen={Boolean(deleteTarget)}
+        mode={deleteTarget?.mode === 'multiple' ? 'multiple' : 'single'}
+        selectedCount={deleteTarget?.mode === 'multiple' ? deleteTarget.ids.length : undefined}
+        entitySingular="Bill"
+        entityPlural="Bills"
+        targetLabel={
+          deleteTarget?.mode === 'multiple'
+            ? `Remove ${deleteTarget.ids.length} Selected Bill${deleteTarget.ids.length === 1 ? '' : 's'} (${formatCurrency(
+                deleteTarget.totalAmount,
+                settings.currency
+              )})`
+            : deleteTarget?.mode === 'single'
+              ? `Remove Bill #${deleteTarget.invoice.invoiceNumber} (${formatCurrency(
+                  deleteTarget.invoice.grandTotal,
+                  settings.currency
+                )})`
+              : ''
+        }
+        targetSubtext={
+          deleteTarget?.mode === 'multiple'
+            ? 'Selected bills will be permanently removed from this device and synced cloud devices.'
+            : deleteTarget?.mode === 'single'
+              ? `${deleteTarget.invoice.customerName || 'Walk-in Guest'} · ${formatDateTime(
+                  deleteTarget.invoice.date
+                )}`
+              : undefined
+        }
+        expectedPin={settings.salesDeletePin || '123456'}
+        onClose={() => setDeleteTarget(null)}
+        onVerifiedConfirm={async () => {
+          if (!deleteTarget) return;
+          if (deleteTarget.mode === 'multiple') {
+            await onDeleteInvoices(deleteTarget.ids);
+            setSelectedInvoiceIds([]);
+          } else {
+            await onDeleteInvoice(deleteTarget.invoice.id);
+            setSelectedInvoiceIds((prev) => prev.filter((id) => id !== deleteTarget.invoice.id));
+          }
+        }}
       />
     </div>
   );
