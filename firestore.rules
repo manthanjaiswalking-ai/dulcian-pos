@@ -134,6 +134,34 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCombo(data, comboId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'basePrice', 'isActive', 'groups', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'description', 'image', 'basePrice', 'isActive',
+          'startDate', 'endDate', 'startTime', 'endTime', 'variations', 'groups',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == comboId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        isOptionalString(data, 'description', 400) &&
+        isOptionalString(data, 'image', 600) &&
+        data.basePrice is number && data.basePrice >= 0 &&
+        data.isActive is bool &&
+        isOptionalString(data, 'startDate', 32) &&
+        isOptionalString(data, 'endDate', 32) &&
+        isOptionalString(data, 'startTime', 32) &&
+        isOptionalString(data, 'endTime', 32) &&
+        (!('variations' in data) || isBoundedMapList(data, 'variations', 20, false)) &&
+        isBoundedMapList(data, 'groups', 30, false) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidInvoice(data, invoiceId) {
       return data.keys().hasAll([
           'id', 'ownerId', 'invoiceNumber', 'date', 'items', 'subtotal',
@@ -431,6 +459,39 @@ service cloud.firestore {
           );
 
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(productId) && isStoreOwner(storeId);
+      }
+
+      // --- Combos ---
+      match /combos/{comboId} {
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(comboId) && isStoreOwner(storeId);
+        allow list: if isSignedIn() && storeId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isSignedIn() &&
+          isValidId(storeId) &&
+          isValidId(comboId) &&
+          isValidCombo(incoming(), comboId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isStoreOwnerAfter(storeId);
+
+        allow update: if isSignedIn() &&
+          isValidId(storeId) &&
+          isValidId(comboId) &&
+          isValidCombo(incoming(), comboId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isStoreOwner(storeId) && (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'image', 'basePrice', 'isActive',
+              'startDate', 'endDate', 'startTime', 'endTime',
+              'variations', 'groups', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(comboId) && isStoreOwner(storeId);
       }
 
       // --- Invoices ---

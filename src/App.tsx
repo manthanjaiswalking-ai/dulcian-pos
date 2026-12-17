@@ -9,6 +9,8 @@ import { auth, signOutFromCloud } from './firebase';
 import { db, DEFAULT_SETTINGS } from './db/indexedDB';
 import {
   ensureStoreInitialized,
+  syncOfficialMenuCatalogIfNeeded,
+  syncStarterComboIfEmpty,
   subscribeToStore,
   cloudCreateInvoice,
   cloudUpdateInvoice,
@@ -20,6 +22,8 @@ import {
   cloudDeleteProduct,
   cloudDeleteProducts,
   cloudBulkUpsertProducts,
+  cloudUpsertCombo,
+  cloudDeleteCombo,
   cloudUpsertCategory,
   cloudDeleteCategory,
   cloudAdjustStock,
@@ -42,6 +46,7 @@ import {
 import {
   Product,
   Category,
+  Combo,
   Invoice,
   KitchenOrderStatus,
   Customer,
@@ -81,6 +86,7 @@ export default function App() {
   // Core Database State
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [combos, setCombos] = useState<Combo[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [transactions, setTransactions] = useState<CustomerTransaction[]>([]);
@@ -98,6 +104,7 @@ export default function App() {
     const [
       prods,
       cats,
+      cmbs,
       invs,
       custs,
       txns,
@@ -109,6 +116,7 @@ export default function App() {
     ] = await Promise.all([
       db.getProducts(),
       db.getCategories(),
+      db.getCombos(),
       db.getInvoices(),
       db.getCustomers(),
       db.getCustomerTransactions(),
@@ -122,6 +130,7 @@ export default function App() {
     return {
       products: prods,
       categories: cats,
+      combos: cmbs,
       invoices: invs,
       customers: custs,
       transactions: txns,
@@ -139,6 +148,7 @@ export default function App() {
       const snap = await readLocalSnapshot();
       setProducts(snap.products);
       setCategories(snap.categories);
+      setCombos(snap.combos);
       setInvoices(snap.invoices);
       setCustomers(snap.customers);
       setTransactions(snap.transactions);
@@ -215,8 +225,15 @@ export default function App() {
         const localSnap = await readLocalSnapshot();
         if (cancelled) return;
 
-        await ensureStoreInitialized(uid, userEmail, localSnap);
+        const initResult = await ensureStoreInitialized(uid, userEmail, localSnap);
         if (cancelled) return;
+
+        if (!initResult.createdNewStore) {
+          await syncOfficialMenuCatalogIfNeeded(uid, userEmail);
+          if (cancelled) return;
+          await syncStarterComboIfEmpty(uid, localSnap.combos);
+          if (cancelled) return;
+        }
 
         unsubscribeStore = subscribeToStore(
           uid,
@@ -233,6 +250,10 @@ export default function App() {
             onProducts: (list) => {
               setProducts(list);
               void db.mirrorCollectionToCache('products', list);
+            },
+            onCombos: (list) => {
+              setCombos(list);
+              void db.mirrorCollectionToCache('combos', list);
             },
             onInvoices: (list) => {
               setInvoices(list);
@@ -442,6 +463,26 @@ export default function App() {
       await cloudDeleteCategory(uid, id);
     } else {
       await db.deleteCategory(id);
+      await loadData();
+    }
+  };
+
+  // Handlers for Customisable Combo Meals
+  const handleSaveCombo = async (combo: Combo) => {
+    if (uid) {
+      const exists = combos.some((c) => c.id === combo.id);
+      await cloudUpsertCombo(uid, combo, exists);
+    } else {
+      await db.saveCombo(combo);
+      await loadData();
+    }
+  };
+
+  const handleDeleteCombo = async (id: string) => {
+    if (uid) {
+      await cloudDeleteCombo(uid, id);
+    } else {
+      await db.deleteCombo(id);
       await loadData();
     }
   };
@@ -669,6 +710,7 @@ export default function App() {
           <POSScreen
             products={products}
             categories={categories}
+            combos={combos}
             customers={customers}
             settings={settings}
             invoices={invoices}
@@ -704,6 +746,7 @@ export default function App() {
           <MenuManagement
             products={products}
             categories={categories}
+            combos={combos}
             settings={settings}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}
@@ -711,6 +754,8 @@ export default function App() {
             onSaveCategory={handleSaveCategory}
             onDeleteCategory={handleDeleteCategory}
             onBulkImportProducts={handleBulkImportProducts}
+            onSaveCombo={handleSaveCombo}
+            onDeleteCombo={handleDeleteCombo}
           />
         )}
 

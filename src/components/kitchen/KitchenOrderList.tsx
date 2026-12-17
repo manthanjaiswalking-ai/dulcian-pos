@@ -456,9 +456,27 @@ export const KitchenOrderList: React.FC<KitchenOrderListProps> = ({
                             {item.productName}
                           </div>
 
-                          {item.selectedVariant && (
+                          {(item.selectedVariant || item.comboVariationName) && (
                             <div className="mt-0.5 inline-block text-[11px] font-bold px-2 py-0.5 rounded-md bg-white border border-[#D9EDFC] text-[#18324A]">
-                              Size: {item.selectedVariant.name}
+                              {item.comboVariationName
+                                ? `Plan: ${item.comboVariationName}`
+                                : `Size: ${item.selectedVariant?.name}`}
+                            </div>
+                          )}
+
+                          {item.isCombo && item.comboSelections && item.comboSelections.length > 0 && (
+                            <div className="mt-1.5 space-y-0.5 pl-2 border-l-2 border-[#78C7F7]">
+                              {item.comboSelections.map((sel, sIdx) => (
+                                <div
+                                  key={`${sel.groupId}-${sel.productId}-${sIdx}`}
+                                  className={`text-xs font-semibold leading-snug ${
+                                    isChecked ? 'line-through text-[#718096]' : 'text-[#18324A]'
+                                  }`}
+                                >
+                                  • {sel.quantity > 1 ? `${sel.quantity}× ` : ''}
+                                  {sel.productName}
+                                </div>
+                              ))}
                             </div>
                           )}
 
@@ -577,7 +595,15 @@ export const KitchenOrderList: React.FC<KitchenOrderListProps> = ({
                           </span>
                         </div>
                         <div className="text-xs text-[#18324A] font-medium truncate">
-                          {order.items.map((it) => `${it.quantity}× ${it.productName}`).join(', ')}
+                          {order.items
+                            .map((it) =>
+                              it.isCombo && it.comboSelections?.length
+                                ? `${it.quantity}× ${it.productName} (${it.comboSelections
+                                    .map((s) => `${s.quantity > 1 ? `${s.quantity}× ` : ''}${s.productName}`)
+                                    .join(', ')})`
+                                : `${it.quantity}× ${it.productName}`
+                            )
+                            .join(', ')}
                         </div>
                       </div>
 

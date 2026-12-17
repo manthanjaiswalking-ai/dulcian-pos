@@ -524,12 +524,31 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
                             {item.selectedVariant.name}
                           </span>
                         )}
+                        {item.comboVariationName && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F2F9FF] border border-[#D9EDFC] text-[#18324A] font-semibold">
+                            {item.comboVariationName}
+                          </span>
+                        )}
                         {item.selectedAddons && item.selectedAddons.length > 0 && (
                           <span className="text-[10px] text-[#718096]">
                             + {item.selectedAddons.map((a) => a.name).join(', ')}
                           </span>
                         )}
                       </div>
+                      {item.isCombo && item.comboSelections && item.comboSelections.length > 0 && (
+                        <div className="mt-1 pl-2 border-l-2 border-[#D9EDFC] space-y-0.5">
+                          {item.comboSelections.map((sel, sIdx) => (
+                            <p
+                              key={`${sel.groupId}-${sel.productId}-${sIdx}`}
+                              className="text-[10px] text-[#475569] leading-snug"
+                            >
+                              • {sel.quantity > 1 ? `${sel.quantity}× ` : ''}
+                              {sel.productName}
+                              {sel.extraCharge > 0 ? ` (+₹${sel.extraCharge})` : ''}
+                            </p>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Unit Price Input */}

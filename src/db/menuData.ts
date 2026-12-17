@@ -5,6 +5,8 @@
 
 import { Category, Product, ProductAddon, ProductVariant } from '../types';
 
+export const OFFICIAL_MENU_VERSION = '2026-12-17-v3';
+
 export const SWEET_ADDONS: ProductAddon[] = [
   { id: 'sw-add-1', name: 'Sprinkles', price: 10 },
   { id: 'sw-add-2', name: 'Chocolate Sticks', price: 10 },
@@ -48,16 +50,16 @@ export const DEFAULT_CATEGORIES: Category[] = [
   // Savory Categories
   { id: 'cat-pizza', name: 'Pizza', sortOrder: 13, icon: '🍕' },
   { id: 'cat-burgers', name: 'Burger', sortOrder: 14, icon: '🍔' },
-  { id: 'cat-kathi-roll', name: 'Kathi Roll', sortOrder: 15, icon: '🌯' },
+  { id: 'cat-fries', name: 'French Fries', sortOrder: 15, icon: '🍟' },
 
-  // Main Category: Momos + Sub-Categories
+  // Main Category: Momos + Sub-Categories (including Momos Platter)
   { id: 'cat-momos', name: 'Momos', sortOrder: 16, icon: '🥟' },
   { id: 'cat-momos-veg', name: 'Veg Momos', sortOrder: 17, icon: '🥬', parentId: 'cat-momos' },
   { id: 'cat-momos-paneer', name: 'Paneer Momos', sortOrder: 18, icon: '🧀', parentId: 'cat-momos' },
   { id: 'cat-momos-chicken', name: 'Chicken Momos', sortOrder: 19, icon: '🍗', parentId: 'cat-momos' },
+  { id: 'cat-momos-platter', name: 'Momos Platter', sortOrder: 20, icon: '🍱', parentId: 'cat-momos' },
 
-  { id: 'cat-fries', name: 'French Fries', sortOrder: 20, icon: '🍟' },
-  { id: 'cat-sandwiches', name: 'Sandwich', sortOrder: 21, icon: '🥪' },
+  { id: 'cat-spring-roll-cheese-ball', name: 'Spring Roll & Cheese Ball', sortOrder: 21, icon: '🌯' },
 
   // Main Category: Add Ons + Sub-Categories
   { id: 'cat-addons', name: 'Add Ons', sortOrder: 22, icon: '✨' },
@@ -83,7 +85,7 @@ function makeItem(
     categoryId,
     price,
     costPrice: Math.round(price * 0.4),
-    gstRate: 5,
+    gstRate: 0,
     trackStock: true,
     stockQty: options?.stockQty ?? 50,
     minStockAlert: 10,
@@ -268,6 +270,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
 
   // ==================== SHAKES ====================
   makeItem('prod-shk-1', 'Cold Coffee', 'cat-shakes', 50, { addons: SWEET_ADDONS }),
+  makeItem('prod-shk-10', 'Hot Chocolate', 'cat-shakes', 60, { addons: SWEET_ADDONS }),
   makeItem('prod-shk-2', 'Chocolate Shake', 'cat-shakes', 60, { addons: SWEET_ADDONS }),
   makeItem('prod-shk-3', 'Oreo Shake', 'cat-shakes', 70, { addons: SWEET_ADDONS }),
   makeItem('prod-shk-4', 'Kitkat Shake', 'cat-shakes', 80, { addons: SWEET_ADDONS }),
@@ -275,7 +278,6 @@ export const DEFAULT_PRODUCTS: Product[] = [
   makeItem('prod-shk-6', 'Banana Shake', 'cat-shakes', 90, { addons: SWEET_ADDONS }),
   makeItem('prod-shk-7', 'Strawberry Shake', 'cat-shakes', 120, { addons: SWEET_ADDONS }),
   makeItem('prod-shk-8', 'Mango Shake', 'cat-shakes', 120, { addons: SWEET_ADDONS }),
-  makeItem('prod-shk-9', 'Blueberry Shake', 'cat-shakes', 120, { addons: SWEET_ADDONS }),
 
   // ==================== PIZZA ====================
   makeItem('prod-piz-1', 'Delight Pizza', 'cat-pizza', 100, { addons: SAVORY_ADDONS }),
@@ -294,14 +296,14 @@ export const DEFAULT_PRODUCTS: Product[] = [
   makeItem('prod-brg-4', 'Paneer Burger', 'cat-burgers', 100, { addons: SAVORY_ADDONS }),
   makeItem('prod-brg-5', 'Cheese Paneer Burger', 'cat-burgers', 120, { addons: SAVORY_ADDONS }),
   makeItem('prod-brg-6', 'Tandoori Paneer Burger', 'cat-burgers', 140, { addons: SAVORY_ADDONS }),
+  makeItem('prod-brg-7', 'Chicken Burger', 'cat-burgers', 100, { addons: SAVORY_ADDONS }),
+  makeItem('prod-brg-8', 'Cheese Chicken Burger', 'cat-burgers', 120, { addons: SAVORY_ADDONS }),
+  makeItem('prod-brg-9', 'Tandoori Chicken Burger', 'cat-burgers', 140, { addons: SAVORY_ADDONS }),
 
-  // ==================== KATHI ROLL ====================
-  makeItem('prod-kr-1', 'Veg Kathi Roll', 'cat-kathi-roll', 50, { addons: SAVORY_ADDONS }),
-  makeItem('prod-kr-2', 'Schezwan Kathi Roll', 'cat-kathi-roll', 60, { addons: SAVORY_ADDONS }),
-  makeItem('prod-kr-3', 'Paneer Kathi Roll', 'cat-kathi-roll', 80, { addons: SAVORY_ADDONS }),
-  makeItem('prod-kr-4', 'Schezwan Paneer Kathi Roll', 'cat-kathi-roll', 90, { addons: SAVORY_ADDONS }),
-  makeItem('prod-kr-5', 'Momos Kathi Roll', 'cat-kathi-roll', 120, { addons: SAVORY_ADDONS }),
-  makeItem('prod-kr-6', 'Paneer Momos Kathi Roll', 'cat-kathi-roll', 150, { addons: SAVORY_ADDONS }),
+  // ==================== FRENCH FRIES ====================
+  makeItem('prod-fry-1', 'French Fries', 'cat-fries', 50, { addons: SAVORY_ADDONS }),
+  makeItem('prod-fry-2', 'Periperi French Fries', 'cat-fries', 60, { addons: SAVORY_ADDONS }),
+  makeItem('prod-fry-3', 'Cheesy French Fries', 'cat-fries', 100, { addons: SAVORY_ADDONS }),
 
   // ==================== MOMOS (Veg / Paneer / Chicken Sub-Categories, 4pc / 8pc) ====================
   makeItem('prod-mom-1', 'Veg Momos', 'cat-momos-veg', 40, {
@@ -395,18 +397,26 @@ export const DEFAULT_PRODUCTS: Product[] = [
     description: '4 pc ₹100 / 8 pc ₹180'
   }),
 
-  // ==================== FRENCH FRIES ====================
-  makeItem('prod-fry-1', 'French Fries', 'cat-fries', 50, { addons: SAVORY_ADDONS }),
-  makeItem('prod-fry-2', 'Periperi French Fries', 'cat-fries', 60, { addons: SAVORY_ADDONS }),
-  makeItem('prod-fry-3', 'Cheesy French Fries', 'cat-fries', 100, { addons: SAVORY_ADDONS }),
+  // ==================== MOMOS PLATTER (10 pcs) ====================
+  makeItem('prod-mp-1', 'Veg Momos Platter', 'cat-momos-platter', 160, {
+    addons: SAVORY_ADDONS,
+    description: '10 pcs (2 Steamed, 2 Fried, 2 Peri Peri, 2 Chilly, 2 Tandoori)'
+  }),
+  makeItem('prod-mp-2', 'Paneer Momos Platter', 'cat-momos-platter', 200, {
+    addons: SAVORY_ADDONS,
+    description: '10 pcs (2 Steamed, 2 Fried, 2 Peri Peri, 2 Chilly, 2 Tandoori)'
+  }),
+  makeItem('prod-mp-3', 'Chicken Momos Platter', 'cat-momos-platter', 200, {
+    addons: SAVORY_ADDONS,
+    description: '10 pcs (2 Steamed, 2 Fried, 2 Peri Peri, 2 Chilly, 2 Tandoori)'
+  }),
 
-  // ==================== SANDWICH ====================
-  makeItem('prod-snd-1', 'Veggies Sandwich', 'cat-sandwiches', 60, { addons: SAVORY_ADDONS }),
-  makeItem('prod-snd-2', 'Cheese Veggies Sandwich', 'cat-sandwiches', 70, { addons: SAVORY_ADDONS }),
-  makeItem('prod-snd-3', 'Veggies Tandoori Sandwich', 'cat-sandwiches', 90, { addons: SAVORY_ADDONS }),
-  makeItem('prod-snd-4', 'Paneer Sandwich', 'cat-sandwiches', 90, { addons: SAVORY_ADDONS }),
-  makeItem('prod-snd-5', 'Cheese Paneer Sandwich', 'cat-sandwiches', 100, { addons: SAVORY_ADDONS }),
-  makeItem('prod-snd-6', 'Paneer Tandoori Sandwich', 'cat-sandwiches', 120, { addons: SAVORY_ADDONS }),
+  // ==================== SPRING ROLL & CHEESE BALL ====================
+  makeItem('prod-srcb-1', 'Veg Spring Roll', 'cat-spring-roll-cheese-ball', 80, { addons: SAVORY_ADDONS }),
+  makeItem('prod-srcb-2', 'Veg Periperi Spring Roll', 'cat-spring-roll-cheese-ball', 90, { addons: SAVORY_ADDONS }),
+  makeItem('prod-srcb-3', 'Veg Kurkure Spring Roll', 'cat-spring-roll-cheese-ball', 120, { addons: SAVORY_ADDONS }),
+  makeItem('prod-srcb-4', 'Cheese Ball', 'cat-spring-roll-cheese-ball', 100, { addons: SAVORY_ADDONS }),
+  makeItem('prod-srcb-5', 'Cheese Periperi Ball', 'cat-spring-roll-cheese-ball', 110, { addons: SAVORY_ADDONS }),
 
   // ==================== MOCKTAIL ====================
   makeItem('prod-mck-1', 'Mint Mocktail', 'cat-mocktails', 60),
@@ -414,7 +424,6 @@ export const DEFAULT_PRODUCTS: Product[] = [
   makeItem('prod-mck-3', 'Lemon Mocktail', 'cat-mocktails', 60),
   makeItem('prod-mck-4', 'Orange Mocktail', 'cat-mocktails', 60),
   makeItem('prod-mck-5', 'Lychee Mocktail', 'cat-mocktails', 60),
-  makeItem('prod-mck-6', 'Strawberry Mint Mocktail', 'cat-mocktails', 60),
 
   // ==================== BEVERAGES (MRP) ====================
   makeItem('prod-bev-1', 'Water Bottle', 'cat-beverages', 20, {

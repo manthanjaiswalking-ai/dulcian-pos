@@ -178,6 +178,84 @@
         "updatedAt"
       ]
     },
+    "Combo": {
+      "title": "Combo",
+      "description": "Dynamic customizable combo meal offer with variations, schedule, selection groups, and item upgrade pricing.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "basePrice": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "endDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "variations": {
+          "type": "array"
+        },
+        "groups": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "basePrice",
+        "isActive",
+        "groups",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "Invoice": {
       "title": "Invoice",
       "description": "Finalized POS bill including items, add-ons, taxes, payment, and loyalty points.",
@@ -763,6 +841,10 @@
     "/stores/{storeId}/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
       "description": "Store menu products with stock, variants, and add-ons."
+    },
+    "/stores/{storeId}/combos/{comboId}": {
+      "schema": { "$ref": "#/entities/Combo" },
+      "description": "Customizable combo meal configurations, variations, and selection groups."
     },
     "/stores/{storeId}/invoices/{invoiceId}": {
       "schema": { "$ref": "#/entities/Invoice" },

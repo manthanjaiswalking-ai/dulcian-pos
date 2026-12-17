@@ -33,12 +33,15 @@ import {
   Invoice,
   OrderType,
   PaymentMethod,
-  SplitPaymentDetail
+  SplitPaymentDetail,
+  Combo
 } from '../../types';
 import { formatCurrency, getCartItemPriceBreakdown } from '../../utils/receiptGenerator';
+import { extractProductQuantitiesFromItems, isComboAvailableNow } from '../../utils/comboUtils';
 import { posAudio } from '../../utils/audio';
 import { CustomItemModal } from './CustomItemModal';
 import { VariantModal } from './VariantModal';
+import { ComboCustomizerModal } from './ComboCustomizerModal';
 import { CheckoutModal } from './CheckoutModal';
 import { InvoiceModal } from './InvoiceModal';
 import { CustomerHistoryModal, getCustomerInvoices } from '../customers/CustomerHistoryModal';
@@ -46,6 +49,7 @@ import { CustomerHistoryModal, getCustomerInvoices } from '../customers/Customer
 interface POSScreenProps {
   products: Product[];
   categories: Category[];
+  combos: Combo[];
   customers: Customer[];
   settings: BusinessSettings;
   invoices: Invoice[];
@@ -57,6 +61,7 @@ interface POSScreenProps {
 export const POSScreen: React.FC<POSScreenProps> = ({
   products,
   categories,
+  combos,
   customers,
   settings,
   invoices,
@@ -84,6 +89,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
   // Modals
   const [customItemModalOpen, setCustomItemModalOpen] = useState<boolean>(false);
   const [variantModalProduct, setVariantModalProduct] = useState<Product | null>(null);
+  const [customizerCombo, setCustomizerCombo] = useState<Combo | null>(null);
   const [checkoutModalOpen, setCheckoutModalOpen] = useState<boolean>(false);
   const [viewInvoice, setViewInvoice] = useState<Invoice | null>(null);
   const [autoPrintInvoice, setAutoPrintInvoice] = useState<boolean>(false);
@@ -154,8 +160,29 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     [mainCategories, selectedCategoryId]
   );
 
+  // Live Combos available now (active + within date/time window)
+  const availableCombos = useMemo(
+    () => combos.filter((c) => isComboAvailableNow(c).available),
+    [combos]
+  );
+
+  const filteredCombos = useMemo(() => {
+    if (selectedCategoryId !== 'all' && selectedCategoryId !== 'combos') {
+      return [];
+    }
+    if (!searchQuery.trim()) return availableCombos;
+    const q = searchQuery.toLowerCase().trim();
+    return availableCombos.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.description || '').toLowerCase().includes(q)
+    );
+  }, [availableCombos, selectedCategoryId, searchQuery]);
+
   // Filtered Products
   const filteredProducts = useMemo(() => {
+    if (selectedCategoryId === 'combos') return [];
+
     let result = products.filter((p) => p.isAvailable !== false);
 
     if (selectedCategoryId !== 'all') {
@@ -189,7 +216,9 @@ export const POSScreen: React.FC<POSScreenProps> = ({
 
   // 1-Click Fast Billing: Instantly add item to cart with base / default options
   const handleProductClick = (product: Product) => {
-    if (product.trackStock && product.stockQty <= 0) {
+    const cartUsage = extractProductQuantitiesFromItems(cart);
+    const alreadyUsed = cartUsage.get(product.id) || 0;
+    if (product.trackStock && product.stockQty - alreadyUsed <= 0) {
       posAudio.playAlert();
       return;
     }
@@ -239,8 +268,26 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     setVariantModalProduct(product);
   };
 
-  // Update item quantity
+  // Update item quantity (enforces tracked stock limits across both regular & combo items)
   const updateQuantity = (cartItemId: string, delta: number) => {
+    if (delta > 0) {
+      const target = cart.find((c) => c.cartItemId === cartItemId);
+      if (target) {
+        const cartUsage = extractProductQuantitiesFromItems(cart);
+        const itemDemand = extractProductQuantitiesFromItems([{ ...target, quantity: delta }]);
+        for (const [prodId, needed] of itemDemand.entries()) {
+          const prod = products.find((p) => p.id === prodId);
+          if (prod && prod.trackStock) {
+            const used = cartUsage.get(prodId) || 0;
+            if (used + needed > (prod.stockQty || 0)) {
+              posAudio.playAlert();
+              return;
+            }
+          }
+        }
+      }
+    }
+
     posAudio.playClick();
     setCart((prev) =>
       prev
@@ -503,8 +550,34 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                 : 'bg-white text-[#18324A] border border-[#D9EDFC] hover:bg-neutral-50'
             }`}
           >
-            ✨ All Items ({products.filter((p) => p.isAvailable !== false).length})
+            ✨ All Items ({products.filter((p) => p.isAvailable !== false).length + availableCombos.length})
           </button>
+
+          {availableCombos.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                posAudio.playClick();
+                setSelectedCategoryId('combos');
+                setSelectedSubCategoryId('all');
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                selectedCategoryId === 'combos'
+                  ? 'bg-[#55B5F0] text-white shadow-xs'
+                  : 'bg-white text-[#18324A] border border-[#78C7F7] hover:bg-[#EBF7FF]'
+              }`}
+            >
+              <span>🎁</span>
+              <span>Combos</span>
+              <span
+                className={`text-[10px] ${
+                  selectedCategoryId === 'combos' ? 'text-white/80' : 'text-[#55B5F0]'
+                }`}
+              >
+                ({availableCombos.length})
+              </span>
+            </button>
+          )}
 
           {mainCategories.map((cat) => {
             const subIds = new Set(
@@ -593,9 +666,88 @@ export const POSScreen: React.FC<POSScreenProps> = ({
           </div>
         )}
 
-        {/* Product Cards Grid */}
-        <div className="flex-1 p-3 sm:p-4 overflow-y-auto bg-white">
-          {filteredProducts.length === 0 ? (
+        {/* Product & Combo Cards Grid */}
+        <div className="flex-1 p-3 sm:p-4 overflow-y-auto bg-white space-y-4">
+          {filteredCombos.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#55B5F0]">
+                  Customisable Combo Meals
+                </span>
+                <span className="text-[11px] text-[#718096]">Tap to customise & add</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3">
+                {filteredCombos.map((combo) => {
+                  const comboCartQty = cart
+                    .filter((ci) => ci.isCombo && ci.comboId === combo.id)
+                    .reduce((sum, ci) => sum + ci.quantity, 0);
+
+                  return (
+                    <div
+                      key={combo.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        posAudio.playClick();
+                        setCustomizerCombo(combo);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          posAudio.playClick();
+                          setCustomizerCombo(combo);
+                        }
+                      }}
+                      className={`group relative text-left bg-[#F2F9FF] hover:bg-[#E6F4FE] border border-[#78C7F7] rounded-2xl p-2.5 sm:p-3 flex flex-col justify-between transition-all cursor-pointer shadow-xs active:scale-[0.98] select-none ${
+                        comboCartQty > 0 ? 'ring-2 ring-[#55B5F0] bg-[#EBF7FF]' : ''
+                      }`}
+                    >
+                      {comboCartQty > 0 && (
+                        <div className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#55B5F0] text-white text-xs font-bold flex items-center justify-center shadow-xs z-10">
+                          {comboCartQty}
+                        </div>
+                      )}
+
+                      <div className="w-full h-22 sm:h-28 rounded-xl overflow-hidden bg-white border border-[#D9EDFC] mb-2 relative flex items-center justify-center">
+                        {combo.image ? (
+                          <img
+                            src={combo.image}
+                            alt={combo.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div className="text-3xl">🎁</div>
+                        )}
+                      </div>
+
+                      <div className="flex-1 flex flex-col justify-between">
+                        <div>
+                          <h4 className="font-bold text-xs sm:text-sm text-[#18324A] line-clamp-2 leading-tight">
+                            {combo.name}
+                          </h4>
+                          <span className="text-[10px] text-[#55B5F0] font-semibold mt-0.5 block">
+                            {combo.groups.length} customisable choices
+                          </span>
+                        </div>
+
+                        <div className="mt-2.5 flex items-center justify-between pt-1.5 border-t border-[#D9EDFC]/70">
+                          <span className="font-mono-numbers font-extrabold text-xs sm:text-sm md:text-base text-[#18324A]">
+                            {formatCurrency(combo.basePrice, settings.currency)}
+                          </span>
+                          <span className="text-xs font-bold text-white bg-[#55B5F0] group-hover:bg-[#3FA6E8] px-2.5 py-1 rounded-lg shadow-2xs">
+                            Customise
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {filteredProducts.length === 0 && filteredCombos.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-8 text-[#718096]">
               <div className="w-16 h-16 rounded-2xl bg-[#F2F9FF] border border-[#D9EDFC] flex items-center justify-center text-[#55B5F0] mb-3">
                 <Search className="w-8 h-8" />
@@ -605,7 +757,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                 Try searching for another keyword or check category filters.
               </p>
             </div>
-          ) : (
+          ) : filteredProducts.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3">
               {filteredProducts.map((product) => {
                 const isLowStock = product.trackStock && product.stockQty <= product.minStockAlert;
@@ -724,7 +876,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                 );
               })}
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* Mobile sticky cart pill when in menu view */}
@@ -982,6 +1134,33 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                       </div>
                     )}
 
+                    {/* Combo Variation & Selected Component Items */}
+                    {item.isCombo && (
+                      <div className="mt-1 space-y-0.5 pl-2 border-l-2 border-[#78C7F7]">
+                        {item.comboVariationName && (
+                          <div className="text-[11px] font-bold text-[#55B5F0]">
+                            Plan: {item.comboVariationName}
+                          </div>
+                        )}
+                        {(item.comboSelections || []).map((sel, sIdx) => (
+                          <div
+                            key={`${sel.groupId}-${sel.productId}-${sIdx}`}
+                            className="flex items-center justify-between gap-2 text-[11px] text-[#18324A]"
+                          >
+                            <span className="truncate">
+                              • {sel.quantity > 1 ? `${sel.quantity}× ` : ''}
+                              {sel.productName}
+                            </span>
+                            {sel.extraCharge > 0 && (
+                              <span className="font-mono-numbers text-[10px] font-semibold text-[#55B5F0] shrink-0">
+                                +{formatCurrency(sel.extraCharge * sel.quantity, settings.currency)}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Separate Add-on price rows */}
                     {hasAddons && (
                       <div className="mt-1 space-y-0.5 pl-2 border-l-2 border-[#B9E3FF]">
@@ -1222,6 +1401,20 @@ export const POSScreen: React.FC<POSScreenProps> = ({
           isOpen={true}
           onClose={() => setVariantModalProduct(null)}
           currency={settings.currency}
+          onConfirm={(item) => setCart((prev) => [...prev, item])}
+        />
+      )}
+
+      {customizerCombo && (
+        <ComboCustomizerModal
+          key={customizerCombo.id}
+          combo={customizerCombo}
+          products={products}
+          categories={categories}
+          cart={cart}
+          currency={settings.currency}
+          isOpen={true}
+          onClose={() => setCustomizerCombo(null)}
           onConfirm={(item) => setCart((prev) => [...prev, item])}
         />
       )}

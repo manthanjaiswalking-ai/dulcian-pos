@@ -2,12 +2,12 @@
 
 ## 1. Data Invariants
 1. **Store Ownership Gate**: Every POS record lives inside `/stores/{storeId}` (where `storeId == request.auth.uid`) and must carry `ownerId == request.auth.uid`.
-2. **Master Gate Relational Sync**: No subcollection document (`categories`, `products`, `invoices`, `customers`, `customer_transactions`, `expenses`, `suppliers`, `purchases`, `stock_adjustments`) may be read or written unless the parent `/stores/{storeId}` document exists and its `ownerId == request.auth.uid`.
+2. **Master Gate Relational Sync**: No subcollection document (`categories`, `products`, `combos`, `invoices`, `customers`, `customer_transactions`, `expenses`, `suppliers`, `purchases`, `stock_adjustments`) may be read or written unless the parent `/stores/{storeId}` document exists and its `ownerId == request.auth.uid`.
 3. **Verified Identity Only**: Every read and write requires an authenticated user with `request.auth.token.email_verified == true`.
 4. **PII Isolation**: Customer phone/email/address, supplier contacts, and invoice customer details are strictly private to the verified store owner (`storeId == request.auth.uid && resource.data.ownerId == request.auth.uid`). No cross-user reads or blanket `isSignedIn()` reads exist.
 5. **Immutable Audit & Ownership Fields**: `ownerId`, `id`, and `createdAt` can never be changed on update. Timestamps `createdAt` and `updatedAt` must equal `request.time`.
 6. **Terminal State Locking**: Paid invoices (`paymentStatus == 'paid'`) and paid purchase orders (`paymentStatus == 'paid'`) are immutable once settled; only `'pending'` invoices/purchases can transition to `'paid'`.
-7. **Strict Schema & Array Bounds**: Every entity enforces `hasAll` + `hasOnly` keys, string `.size()` limits, regex ID validation (`^[a-zA-Z0-9_\-]+$`), and bounded arrays (`items.size() <= 100`, `variants.size() <= 20`, `addons.size() <= 50`).
+7. **Strict Schema & Array Bounds**: Every entity enforces `hasAll` + `hasOnly` keys, string `.size()` limits, regex ID validation (`^[a-zA-Z0-9_\-]+$`), and bounded arrays (`items.size() <= 100`, `variants.size() <= 20`, `addons.size() <= 50`, `variations.size() <= 20`, `groups.size() <= 30`).
 
 ## 2. The "Dirty Dozen" Attack Payloads
 1. **Unauthenticated Store Read**: Unauthenticated client attempts `get(/stores/uid-owner)`. Expected: `PERMISSION_DENIED`.

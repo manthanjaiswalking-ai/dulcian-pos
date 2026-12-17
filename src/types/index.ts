@@ -41,6 +41,57 @@ export interface Product {
   addons?: ProductAddon[];
 }
 
+export interface ComboVariation {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export interface ComboOptionItem {
+  id: string;
+  productId: string;
+  productName: string;
+  extraCharge: number;
+  isAvailable: boolean;
+}
+
+export interface ComboGroup {
+  id: string;
+  title: string;
+  minSelect: number;
+  maxSelect: number;
+  allowSubstitution: boolean;
+  items: ComboOptionItem[];
+}
+
+export interface Combo {
+  id: string;
+  name: string;
+  description?: string;
+  image?: string;
+  basePrice: number;
+  isActive: boolean;
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string;   // YYYY-MM-DD
+  startTime?: string; // HH:mm (24h)
+  endTime?: string;   // HH:mm (24h)
+  variations?: ComboVariation[];
+  groups: ComboGroup[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ComboCartSelection {
+  groupId: string;
+  groupTitle: string;
+  productId: string;
+  productName: string;
+  categoryName: string;
+  extraCharge: number;
+  costPrice: number;
+  quantity: number;
+}
+
 export interface CartItem {
   cartItemId: string; // unique for this cart row
   productId: string;
@@ -54,6 +105,12 @@ export interface CartItem {
   selectedAddons?: ProductAddon[];
   itemDiscount: number; // flat discount amount on this line
   note?: string;
+  isCombo?: boolean;
+  comboId?: string;
+  comboBasePrice?: number;
+  comboVariationId?: string;
+  comboVariationName?: string;
+  comboSelections?: ComboCartSelection[];
 }
 
 export type PaymentMethod = 'cash' | 'upi' | 'card' | 'split' | 'credit';
@@ -206,6 +263,7 @@ export interface BusinessSettings {
   loyaltyEnabled?: boolean;
   loyaltyRatePercent?: number; // Default 5 (5% => 5.00 pts per ₹100)
   salesDeletePin?: string; // 6-digit secret code required to delete a sale or all sales
+  menuCatalogVersion?: string;
 }
 
 export interface StockAdjustment {

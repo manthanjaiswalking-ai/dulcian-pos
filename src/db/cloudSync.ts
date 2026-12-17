@@ -32,13 +32,18 @@ import {
   Supplier,
   PurchaseOrder,
   StockAdjustment,
-  BusinessSettings
+  BusinessSettings,
+  Combo
 } from '../types';
 import { DEFAULT_SETTINGS } from './indexedDB';
+import { DEFAULT_CATEGORIES, DEFAULT_PRODUCTS, OFFICIAL_MENU_VERSION } from './menuData';
+import { DEFAULT_COMBOS, LEGACY_STARTER_COMBO_ID } from './comboSeed';
+import { extractProductQuantitiesFromItems } from '../utils/comboUtils';
 
 export interface StoreSnapshotPayload {
   products: Product[];
   categories: Category[];
+  combos: Combo[];
   invoices: Invoice[];
   customers: Customer[];
   transactions: CustomerTransaction[];
@@ -53,6 +58,7 @@ export interface CloudSyncCallbacks {
   onSettings: (settings: BusinessSettings) => void;
   onCategories: (categories: Category[]) => void;
   onProducts: (products: Product[]) => void;
+  onCombos: (combos: Combo[]) => void;
   onInvoices: (invoices: Invoice[]) => void;
   onCustomers: (customers: Customer[]) => void;
   onTransactions: (transactions: CustomerTransaction[]) => void;
@@ -172,6 +178,68 @@ function buildProductDoc(uid: string, prod: Product, isUpdate: boolean) {
     base.ownerId = uid;
     base.createdAt = serverTimestamp();
   }
+  return { id, data: stripUndefined(base) };
+}
+
+function buildComboDoc(uid: string, combo: Combo, isUpdate: boolean) {
+  const id = sanitizeDocId(combo.id, 'combo');
+  const base: Record<string, unknown> = {
+    name: clampString(combo.name || 'Custom Combo', 160),
+    basePrice: nonNegativeNumber(combo.basePrice, 0),
+    isActive: combo.isActive !== false,
+    groups: (combo.groups || []).slice(0, 30).map((g) => ({
+      id: sanitizeDocId(g.id, 'cg'),
+      title: clampString(g.title || 'Choose Item', 100),
+      minSelect: Math.max(0, Math.floor(nonNegativeNumber(g.minSelect, 1))),
+      maxSelect: Math.max(1, Math.floor(nonNegativeNumber(g.maxSelect, 1))),
+      allowSubstitution: g.allowSubstitution !== false,
+      items: (g.items || []).slice(0, 80).map((opt) => ({
+        id: sanitizeDocId(opt.id, 'coi'),
+        productId: sanitizeDocId(opt.productId, 'prod'),
+        productName: clampString(opt.productName || 'Item', 160),
+        extraCharge: nonNegativeNumber(opt.extraCharge, 0),
+        isAvailable: opt.isAvailable !== false
+      }))
+    })),
+    updatedAt: serverTimestamp()
+  };
+
+  const description = clampOptionalString(combo.description, 400);
+  const image = clampOptionalString(combo.image, 600);
+  const startDate = clampOptionalString(combo.startDate, 32);
+  const endDate = clampOptionalString(combo.endDate, 32);
+  const startTime = clampOptionalString(combo.startTime, 32);
+  const endTime = clampOptionalString(combo.endTime, 32);
+  const safeVariations =
+    Array.isArray(combo.variations) && combo.variations.length > 0
+      ? combo.variations.slice(0, 20).map((v) => ({
+          id: sanitizeDocId(v.id, 'cv'),
+          name: clampString(v.name || 'Regular', 80),
+          price: nonNegativeNumber(v.price, 0)
+        }))
+      : undefined;
+
+  if (isUpdate) {
+    base.description = description ?? deleteField();
+    base.image = image ?? deleteField();
+    base.startDate = startDate ?? deleteField();
+    base.endDate = endDate ?? deleteField();
+    base.startTime = startTime ?? deleteField();
+    base.endTime = endTime ?? deleteField();
+    base.variations = safeVariations ?? deleteField();
+  } else {
+    if (description) base.description = description;
+    if (image) base.image = image;
+    if (startDate) base.startDate = startDate;
+    if (endDate) base.endDate = endDate;
+    if (startTime) base.startTime = startTime;
+    if (endTime) base.endTime = endTime;
+    if (safeVariations) base.variations = safeVariations;
+    base.id = id;
+    base.ownerId = uid;
+    base.createdAt = serverTimestamp();
+  }
+
   return { id, data: stripUndefined(base) };
 }
 
@@ -540,6 +608,10 @@ export async function ensureStoreInitialized(
       const { id, data } = buildProductDoc(uid, prod, false);
       ops.push({ type: 'set', ref: doc(firestoreDb, 'stores', uid, 'products', id), data });
     }
+    for (const combo of localSnapshot.combos || []) {
+      const { id, data } = buildComboDoc(uid, combo, false);
+      ops.push({ type: 'set', ref: doc(firestoreDb, 'stores', uid, 'combos', id), data });
+    }
     for (const inv of localSnapshot.invoices) {
       const { id, data } = buildInvoiceDoc(uid, inv);
       ops.push({ type: 'set', ref: doc(firestoreDb, 'stores', uid, 'invoices', id), data });
@@ -573,6 +645,174 @@ export async function ensureStoreInitialized(
     return { createdNewStore: true };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, storePath);
+  }
+}
+
+// Synchronize existing cloud store menu with the official menu version:
+// Adds new official categories/products, updates prices/variants/addons, preserves stock counts on kept items,
+// and deletes discontinued menu categories/items no longer in the official menu.
+export async function syncOfficialMenuCatalogIfNeeded(
+  uid: string,
+  email: string
+): Promise<void> {
+  const storePath = `stores/${uid}`;
+  const storeRef = doc(firestoreDb, 'stores', uid);
+  try {
+    const storeSnap = await getDoc(storeRef);
+    if (!storeSnap.exists()) return;
+
+    const storeData = storeSnap.data() || {};
+    const currentSettings =
+      storeData.settings && typeof storeData.settings === 'object'
+        ? (storeData.settings as BusinessSettings)
+        : DEFAULT_SETTINGS;
+
+    if (currentSettings.menuCatalogVersion === OFFICIAL_MENU_VERSION) {
+      return;
+    }
+
+    const [catSnap, prodSnap] = await Promise.all([
+      getDocs(
+        query(collection(firestoreDb, 'stores', uid, 'categories'), where('ownerId', '==', uid), limit(150))
+      ),
+      getDocs(
+        query(collection(firestoreDb, 'stores', uid, 'products'), where('ownerId', '==', uid), limit(500))
+      )
+    ]);
+
+    const existingCatIds = new Set(catSnap.docs.map((d) => d.id));
+    const existingProdMap = new Map<string, Record<string, unknown>>(
+      prodSnap.docs.map((d) => [d.id, d.data() as Record<string, unknown>])
+    );
+
+    const officialCatIds = new Set(DEFAULT_CATEGORIES.map((c) => sanitizeDocId(c.id, 'cat')));
+    const officialProdIds = new Set(DEFAULT_PRODUCTS.map((p) => sanitizeDocId(p.id, 'prod')));
+
+    const ops: Array<{
+      type: 'set' | 'update' | 'delete';
+      ref: ReturnType<typeof doc>;
+      data?: Record<string, unknown>;
+    }> = [];
+
+    // 1. Delete discontinued categories
+    for (const d of catSnap.docs) {
+      if (!officialCatIds.has(d.id)) {
+        ops.push({ type: 'delete', ref: d.ref });
+      }
+    }
+
+    // 2. Delete discontinued products (e.g., Kathi Roll, Sandwich, Blueberry Shake, Strawberry Mint Mocktail)
+    for (const d of prodSnap.docs) {
+      if (!officialProdIds.has(d.id)) {
+        ops.push({ type: 'delete', ref: d.ref });
+      }
+    }
+
+    // 3. Upsert official categories
+    for (const cat of DEFAULT_CATEGORIES) {
+      const docId = sanitizeDocId(cat.id, 'cat');
+      const exists = existingCatIds.has(docId);
+      const { id, data } = buildCategoryDoc(uid, cat, exists);
+      ops.push({
+        type: exists ? 'update' : 'set',
+        ref: doc(firestoreDb, 'stores', uid, 'categories', id),
+        data
+      });
+    }
+
+    // 4. Upsert official products while preserving current stock/availability/image for retained items
+    for (const prod of DEFAULT_PRODUCTS) {
+      const docId = sanitizeDocId(prod.id, 'prod');
+      const prev = existingProdMap.get(docId);
+      const exists = Boolean(prev);
+      const mergedProd: Product = prev
+        ? {
+            ...prod,
+            trackStock: prev.trackStock !== undefined ? Boolean(prev.trackStock) : prod.trackStock,
+            stockQty: prev.stockQty !== undefined ? nonNegativeNumber(prev.stockQty, prod.stockQty) : prod.stockQty,
+            minStockAlert:
+              prev.minStockAlert !== undefined
+                ? nonNegativeNumber(prev.minStockAlert, prod.minStockAlert)
+                : prod.minStockAlert,
+            isAvailable: prev.isAvailable !== undefined ? Boolean(prev.isAvailable) : prod.isAvailable,
+            image: prev.image ? String(prev.image) : prod.image,
+            barcode: prev.barcode ? String(prev.barcode) : prod.barcode
+          }
+        : prod;
+
+      const { id, data } = buildProductDoc(uid, mergedProd, exists);
+      ops.push({
+        type: exists ? 'update' : 'set',
+        ref: doc(firestoreDb, 'stores', uid, 'products', id),
+        data
+      });
+    }
+
+    await commitChunkedWrites(ops);
+
+    await updateDoc(storeRef, {
+      businessName: clampString(currentSettings.businessName || storeData.businessName || 'DULCIAN', 120),
+      ownerEmail: clampString(email || storeData.ownerEmail || 'owner@dulcian.pos', 200),
+      settings: stripUndefined({
+        ...DEFAULT_SETTINGS,
+        ...currentSettings,
+        menuCatalogVersion: OFFICIAL_MENU_VERSION
+      }),
+      updatedAt: serverTimestamp()
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, storePath);
+  }
+}
+
+// One-time seed/migration of the two editable Pizza & Burger starter combos for existing cloud stores
+export async function syncStarterComboIfEmpty(
+  uid: string,
+  _fallbackCombos: Combo[] = DEFAULT_COMBOS
+): Promise<void> {
+  const seedKey = `dulcian_cloud_combo_seed_v2_${uid}`;
+  if (typeof window !== 'undefined' && window.localStorage.getItem(seedKey)) {
+    return;
+  }
+  const comboPath = `stores/${uid}/combos`;
+  try {
+    const snap = await getDocs(
+      query(collection(firestoreDb, 'stores', uid, 'combos'), where('ownerId', '==', uid), limit(30))
+    );
+    const existingIds = new Set(snap.docs.map((d) => d.id));
+    const ops: Array<{
+      type: 'set' | 'delete';
+      ref: ReturnType<typeof doc>;
+      data?: Record<string, unknown>;
+    }> = [];
+
+    if (existingIds.has(LEGACY_STARTER_COMBO_ID)) {
+      ops.push({
+        type: 'delete',
+        ref: doc(firestoreDb, 'stores', uid, 'combos', LEGACY_STARTER_COMBO_ID)
+      });
+    }
+
+    for (const combo of DEFAULT_COMBOS) {
+      const sanitizedId = sanitizeDocId(combo.id, 'combo');
+      if (!existingIds.has(sanitizedId)) {
+        const { id, data } = buildComboDoc(uid, combo, false);
+        ops.push({
+          type: 'set',
+          ref: doc(firestoreDb, 'stores', uid, 'combos', id),
+          data
+        });
+      }
+    }
+
+    if (ops.length > 0) {
+      await commitChunkedWrites(ops);
+    }
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(seedKey, 'true');
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, comboPath);
   }
 }
 
@@ -664,6 +904,37 @@ export function subscribeToStore(
         callbacks.onProducts(list);
       },
       wrapErr(OperationType.LIST, prodPath)
+    )
+  );
+
+  // 3b. Combos
+  const comboPath = `stores/${uid}/combos`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(firestoreDb, 'stores', uid, 'combos'), where('ownerId', '==', uid), limit(150)),
+      (snap) => {
+        const list: Combo[] = snap.docs
+          .map((d) => {
+            const raw = d.data();
+            return {
+              id: String(raw.id || d.id),
+              name: String(raw.name || ''),
+              description: raw.description ? String(raw.description) : undefined,
+              image: raw.image ? String(raw.image) : undefined,
+              basePrice: Number(raw.basePrice || 0),
+              isActive: raw.isActive !== false,
+              startDate: raw.startDate ? String(raw.startDate) : undefined,
+              endDate: raw.endDate ? String(raw.endDate) : undefined,
+              startTime: raw.startTime ? String(raw.startTime) : undefined,
+              endTime: raw.endTime ? String(raw.endTime) : undefined,
+              variations: Array.isArray(raw.variations) ? raw.variations : undefined,
+              groups: Array.isArray(raw.groups) ? raw.groups : []
+            } as Combo;
+          })
+          .sort((a, b) => a.name.localeCompare(b.name));
+        callbacks.onCombos(list);
+      },
+      wrapErr(OperationType.LIST, comboPath)
     )
   );
 
@@ -909,11 +1180,8 @@ export async function cloudCreateInvoice(
     const { id: invId, data: invData } = buildInvoiceDoc(uid, invoice);
     batch.set(doc(firestoreDb, 'stores', uid, 'invoices', invId), invData);
 
-    // 2. Deduct stock for tracked products (aggregate per productId in case item appears twice in cart)
-    const qtyByProduct = new Map<string, number>();
-    for (const item of invoice.items) {
-      qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) || 0) + item.quantity);
-    }
+    // 2. Deduct stock for tracked products (expands combo component items automatically)
+    const qtyByProduct = extractProductQuantitiesFromItems(invoice.items);
 
     let adjIndex = 0;
     for (const [productId, deductedQty] of qtyByProduct.entries()) {
@@ -1029,15 +1297,9 @@ export async function cloudUpdateInvoice(
     const updateData = buildInvoiceUpdateData(updatedInvoice);
     batch.update(doc(firestoreDb, 'stores', uid, 'invoices', docId), updateData);
 
-    // 2. Reconcile tracked product stock deltas (newQty - oldQty)
-    const oldQtyMap = new Map<string, number>();
-    for (const item of previousInvoice.items) {
-      oldQtyMap.set(item.productId, (oldQtyMap.get(item.productId) || 0) + item.quantity);
-    }
-    const newQtyMap = new Map<string, number>();
-    for (const item of updatedInvoice.items) {
-      newQtyMap.set(item.productId, (newQtyMap.get(item.productId) || 0) + item.quantity);
-    }
+    // 2. Reconcile tracked product stock deltas (newQty - oldQty), including combo selections
+    const oldQtyMap = extractProductQuantitiesFromItems(previousInvoice.items);
+    const newQtyMap = extractProductQuantitiesFromItems(updatedInvoice.items);
 
     const touchedProductIds = new Set<string>([...oldQtyMap.keys(), ...newQtyMap.keys()]);
     let adjIndex = 0;
@@ -1281,6 +1543,51 @@ export async function cloudBulkUpsertProducts(
     await commitChunkedWrites(ops);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function cloudUpsertCombo(
+  uid: string,
+  combo: Combo,
+  existsInCloud: boolean
+): Promise<void> {
+  const docId = sanitizeDocId(combo.id, 'combo');
+  const path = `stores/${uid}/combos/${docId}`;
+  const ref = doc(firestoreDb, 'stores', uid, 'combos', docId);
+  try {
+    if (existsInCloud) {
+      const { data } = buildComboDoc(uid, combo, true);
+      await updateDoc(ref, data);
+    } else {
+      const { data } = buildComboDoc(uid, combo, false);
+      await setDoc(ref, data);
+    }
+  } catch (error) {
+    handleFirestoreError(error, existsInCloud ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function cloudDeleteCombo(uid: string, comboId: string): Promise<void> {
+  const docId = sanitizeDocId(comboId, 'combo');
+  const path = `stores/${uid}/combos/${docId}`;
+  try {
+    await deleteDoc(doc(firestoreDb, 'stores', uid, 'combos', docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudDeleteCombos(uid: string, comboIds: string[]): Promise<void> {
+  if (comboIds.length === 0) return;
+  const path = `stores/${uid}/combos`;
+  try {
+    const ops = comboIds.map((id) => ({
+      type: 'delete' as const,
+      ref: doc(firestoreDb, 'stores', uid, 'combos', sanitizeDocId(id, 'combo'))
+    }));
+    await commitChunkedWrites(ops);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -1675,6 +1982,7 @@ export async function cloudReplaceStoreFromSnapshot(
     const subcollections = [
       'categories',
       'products',
+      'combos',
       'invoices',
       'customers',
       'customer_transactions',
@@ -1717,6 +2025,10 @@ export async function cloudReplaceStoreFromSnapshot(
     for (const prod of snapshot.products) {
       const { id, data } = buildProductDoc(uid, prod, false);
       setOps.push({ type: 'set', ref: doc(firestoreDb, 'stores', uid, 'products', id), data });
+    }
+    for (const combo of snapshot.combos || []) {
+      const { id, data } = buildComboDoc(uid, combo, false);
+      setOps.push({ type: 'set', ref: doc(firestoreDb, 'stores', uid, 'combos', id), data });
     }
     for (const inv of snapshot.invoices) {
       const { id, data } = buildInvoiceDoc(uid, inv);

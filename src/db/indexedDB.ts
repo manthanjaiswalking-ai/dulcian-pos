@@ -14,16 +14,20 @@ import {
   Supplier,
   PurchaseOrder,
   BusinessSettings,
-  StockAdjustment
+  StockAdjustment,
+  Combo
 } from '../types';
 
-import { DEFAULT_CATEGORIES, DEFAULT_PRODUCTS } from './menuData';
-export { DEFAULT_CATEGORIES, DEFAULT_PRODUCTS };
+import { DEFAULT_CATEGORIES, DEFAULT_PRODUCTS, OFFICIAL_MENU_VERSION } from './menuData';
+import { DEFAULT_COMBOS, LEGACY_STARTER_COMBO_ID } from './comboSeed';
+import { extractProductQuantitiesFromItems } from '../utils/comboUtils';
+export { DEFAULT_CATEGORIES, DEFAULT_PRODUCTS, OFFICIAL_MENU_VERSION, DEFAULT_COMBOS };
 
 const DB_NAME = 'dulcian_pos_db';
-const DB_VERSION = 1;
-const OFFICIAL_MENU_MIGRATION_KEY = 'dulcian_official_pdf_menu_v2';
+const DB_VERSION = 2;
+const OFFICIAL_MENU_MIGRATION_KEY = 'dulcian_official_pdf_menu_v3';
 const INITIAL_SEED_KEY = 'dulcian_initial_seed_v1';
+const COMBO_SEED_KEY = 'dulcian_combo_seed_v2';
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
   businessName: 'DULCIAN',
@@ -49,7 +53,8 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   theme: 'light',
   loyaltyEnabled: true,
   loyaltyRatePercent: 5,
-  salesDeletePin: '123456'
+  salesDeletePin: '123456',
+  menuCatalogVersion: OFFICIAL_MENU_VERSION
 };
 
 export const DEFAULT_SUPPLIERS: Supplier[] = [
@@ -185,6 +190,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('settings')) {
         db.createObjectStore('settings', { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains('combos')) {
+        db.createObjectStore('combos', { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -260,10 +268,26 @@ export class POSDatabase {
         !window.localStorage.getItem(OFFICIAL_MENU_MIGRATION_KEY);
 
       if (needsOfficialMenuMigration) {
+        const existingProducts = await getAllFromStore<Product>('products');
+        const existingById = new Map(existingProducts.map((p) => [p.id, p]));
+        const migratedProducts = DEFAULT_PRODUCTS.map((prod) => {
+          const prev = existingById.get(prod.id);
+          if (!prev) return prod;
+          return {
+            ...prod,
+            trackStock: prev.trackStock,
+            stockQty: prev.stockQty,
+            minStockAlert: prev.minStockAlert,
+            isAvailable: prev.isAvailable,
+            image: prev.image,
+            barcode: prev.barcode
+          };
+        });
+
         await clearStore('categories');
         await bulkPutInStore('categories', DEFAULT_CATEGORIES);
         await clearStore('products');
-        await bulkPutInStore('products', DEFAULT_PRODUCTS);
+        await bulkPutInStore('products', migratedProducts);
         window.localStorage.setItem(OFFICIAL_MENU_MIGRATION_KEY, 'true');
       } else {
         const existingCategories = await getAllFromStore<Category>('categories');
@@ -296,16 +320,20 @@ export class POSDatabase {
       const existingSettings = await this.getSettings();
       if (!existingSettings) {
         await this.saveSettings(DEFAULT_SETTINGS);
-      } else if (
-        needsOfficialMenuMigration &&
-        existingSettings.address === 'Shop 4, Ground Floor, Food Galleria, High Street'
-      ) {
+      } else if (needsOfficialMenuMigration) {
+        const isLegacyAddress =
+          existingSettings.address === 'Shop 4, Ground Floor, Food Galleria, High Street';
         await this.saveSettings({
           ...existingSettings,
-          tagline: DEFAULT_SETTINGS.tagline,
-          address: DEFAULT_SETTINGS.address,
-          city: DEFAULT_SETTINGS.city,
-          phone: DEFAULT_SETTINGS.phone
+          ...(isLegacyAddress
+            ? {
+                tagline: DEFAULT_SETTINGS.tagline,
+                address: DEFAULT_SETTINGS.address,
+                city: DEFAULT_SETTINGS.city,
+                phone: DEFAULT_SETTINGS.phone
+              }
+            : {}),
+          menuCatalogVersion: OFFICIAL_MENU_VERSION
         });
       }
 
@@ -317,6 +345,23 @@ export class POSDatabase {
         }
         if (typeof window !== 'undefined') {
           window.localStorage.setItem(INITIAL_SEED_KEY, 'true');
+        }
+      }
+
+      // Seed editable Pizza & Burger starter combos once (replacing v1 generic combo if present)
+      const comboSeedDone =
+        typeof window !== 'undefined' &&
+        Boolean(window.localStorage.getItem(COMBO_SEED_KEY));
+      if (!comboSeedDone) {
+        await deleteFromStore('combos', LEGACY_STARTER_COMBO_ID);
+        const existingCombos = await getAllFromStore<Combo>('combos');
+        const existingComboIds = new Set(existingCombos.map((c) => c.id));
+        const toSeed = DEFAULT_COMBOS.filter((c) => !existingComboIds.has(c.id));
+        if (toSeed.length > 0) {
+          await bulkPutInStore('combos', toSeed);
+        }
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(COMBO_SEED_KEY, 'true');
         }
       }
 
@@ -566,6 +611,32 @@ export class POSDatabase {
     await deleteFromStore('categories', id);
   }
 
+  // --- COMBO MEALS ---
+  public async getCombos(): Promise<Combo[]> {
+    const list = await getAllFromStore<Combo>('combos');
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  public async saveCombo(combo: Combo): Promise<void> {
+    await putInStore('combos', combo);
+  }
+
+  public async deleteCombo(id: string): Promise<void> {
+    await deleteFromStore('combos', id);
+  }
+
+  public async deleteCombos(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('combos', 'readwrite');
+      const store = tx.objectStore('combos');
+      ids.forEach((id) => store.delete(id));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   // --- INVOICES & BILLING ---
   public async getInvoices(): Promise<Invoice[]> {
     const list = await getAllFromStore<Invoice>('invoices');
@@ -594,13 +665,14 @@ export class POSDatabase {
   public async createInvoice(invoice: Invoice): Promise<void> {
     await putInStore('invoices', invoice);
 
-    // Deduct stock for all items that track stock
-    for (const item of invoice.items) {
-      const products = await this.getProducts();
-      const product = products.find((p) => p.id === item.productId);
+    // Deduct stock for all items (including component items inside combos) that track stock
+    const qtyByProduct = extractProductQuantitiesFromItems(invoice.items);
+    const products = await this.getProducts();
+    for (const [productId, deductedQty] of qtyByProduct.entries()) {
+      const product = products.find((p) => p.id === productId);
       if (product && product.trackStock) {
         const previousQty = product.stockQty || 0;
-        const newQty = Math.max(0, previousQty - item.quantity);
+        const newQty = Math.max(0, previousQty - deductedQty);
         product.stockQty = newQty;
         await putInStore('products', product);
 
@@ -611,7 +683,7 @@ export class POSDatabase {
           productId: product.id,
           productName: product.name,
           type: 'reduction',
-          quantityChange: -item.quantity,
+          quantityChange: -deductedQty,
           previousQty,
           newQty,
           reason: `Sale on Bill #${invoice.invoiceNumber}`
@@ -629,15 +701,9 @@ export class POSDatabase {
   public async updateInvoice(previousInvoice: Invoice, updatedInvoice: Invoice): Promise<void> {
     await putInStore('invoices', updatedInvoice);
 
-    // Reconcile tracked stock deltas (newQty - oldQty)
-    const oldQtyMap = new Map<string, number>();
-    for (const item of previousInvoice.items) {
-      oldQtyMap.set(item.productId, (oldQtyMap.get(item.productId) || 0) + item.quantity);
-    }
-    const newQtyMap = new Map<string, number>();
-    for (const item of updatedInvoice.items) {
-      newQtyMap.set(item.productId, (newQtyMap.get(item.productId) || 0) + item.quantity);
-    }
+    // Reconcile tracked stock deltas (newQty - oldQty), including combo selections
+    const oldQtyMap = extractProductQuantitiesFromItems(previousInvoice.items);
+    const newQtyMap = extractProductQuantitiesFromItems(updatedInvoice.items);
 
     const touchedProductIds = new Set<string>([...oldQtyMap.keys(), ...newQtyMap.keys()]);
     const products = await this.getProducts();
@@ -981,10 +1047,11 @@ export class POSDatabase {
 
   // --- BACKUP & RESTORE ---
   public async exportCompleteDatabaseJSON(): Promise<string> {
-    const [products, categories, invoices, customers, customerTransactions, expenses, suppliers, purchases, stockAdjustments, settings] =
+    const [products, categories, combos, invoices, customers, customerTransactions, expenses, suppliers, purchases, stockAdjustments, settings] =
       await Promise.all([
         this.getProducts(),
         this.getCategories(),
+        this.getCombos(),
         this.getInvoices(),
         this.getCustomers(),
         this.getCustomerTransactions(),
@@ -1002,6 +1069,7 @@ export class POSDatabase {
       data: {
         products,
         categories,
+        combos,
         invoices,
         customers,
         customerTransactions,
@@ -1029,6 +1097,10 @@ export class POSDatabase {
       if (Array.isArray(data.categories)) {
         await clearStore('categories');
         await bulkPutInStore('categories', data.categories);
+      }
+      if (Array.isArray(data.combos)) {
+        await clearStore('combos');
+        await bulkPutInStore('combos', data.combos);
       }
       if (Array.isArray(data.invoices)) {
         await clearStore('invoices');
@@ -1085,6 +1157,7 @@ export class POSDatabase {
   public async resetToDefaults(): Promise<void> {
     await clearStore('products');
     await clearStore('categories');
+    await clearStore('combos');
     await clearStore('invoices');
     await clearStore('customers');
     await clearStore('customer_transactions');
@@ -1096,6 +1169,7 @@ export class POSDatabase {
 
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(INITIAL_SEED_KEY);
+      window.localStorage.removeItem(COMBO_SEED_KEY);
     }
 
     this.initialized = false;

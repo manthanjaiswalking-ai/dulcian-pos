@@ -18,15 +18,17 @@ import {
   Sparkles,
   AlertCircle
 } from 'lucide-react';
-import { Product, Category, ProductVariant, ProductAddon, BusinessSettings } from '../../types';
+import { Product, Category, ProductVariant, ProductAddon, BusinessSettings, Combo } from '../../types';
 import { formatCurrency } from '../../utils/receiptGenerator';
 import { exportProductsCSV, parseProductsCSV } from '../../utils/csvExport';
 import { posAudio } from '../../utils/audio';
 import { DeleteSalePinModal } from '../dashboard/DeleteSalePinModal';
+import { ComboManagement } from './ComboManagement';
 
 interface MenuManagementProps {
   products: Product[];
   categories: Category[];
+  combos: Combo[];
   settings: BusinessSettings;
   onSaveProduct: (product: Product) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
@@ -34,19 +36,25 @@ interface MenuManagementProps {
   onSaveCategory: (cat: Category) => Promise<void>;
   onDeleteCategory: (id: string) => Promise<void>;
   onBulkImportProducts: (imported: Product[]) => Promise<void>;
+  onSaveCombo: (combo: Combo) => Promise<void>;
+  onDeleteCombo: (id: string) => Promise<void>;
 }
 
 export const MenuManagement: React.FC<MenuManagementProps> = ({
   products,
   categories,
+  combos,
   settings,
   onSaveProduct,
   onDeleteProduct,
   onDeleteProducts,
   onSaveCategory,
   onDeleteCategory,
-  onBulkImportProducts
+  onBulkImportProducts,
+  onSaveCombo,
+  onDeleteCombo
 }) => {
+  const [activeSection, setActiveSection] = useState<'items' | 'combos'>('items');
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>('all');
@@ -174,62 +182,108 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
             </span>
           </div>
           <p className="text-xs text-[#718096]">
-            Configure waffles, savories, prices, cost prices, and item add-ons.
+            Configure food items, pricing, add-ons, and customisable combo meal offers.
           </p>
         </div>
 
-        {/* Action Buttons */}
+        {/* Section Switcher & Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* CSV Import Hidden Input */}
-          <input
-            type="file"
-            ref={fileInputRef}
-            accept=".csv"
-            onChange={handleCSVUpload}
-            className="hidden"
-          />
+          <div className="flex items-center bg-[#F2F9FF] p-1 rounded-xl border border-[#D9EDFC]">
+            <button
+              type="button"
+              onClick={() => {
+                posAudio.playClick();
+                setActiveSection('items');
+              }}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                activeSection === 'items'
+                  ? 'bg-[#55B5F0] text-white'
+                  : 'text-[#18324A] hover:bg-white'
+              }`}
+            >
+              Food Items ({products.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                posAudio.playClick();
+                setActiveSection('combos');
+              }}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                activeSection === 'combos'
+                  ? 'bg-[#55B5F0] text-white'
+                  : 'text-[#18324A] hover:bg-white'
+              }`}
+            >
+              Combo Meals ({combos.length})
+            </button>
+          </div>
 
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
-          >
-            <Upload className="w-4 h-4 text-[#55B5F0]" />
-            <span>Import CSV</span>
-          </button>
+          {activeSection === 'items' && (
+            <>
+              {/* CSV Import Hidden Input */}
+              <input
+                type="file"
+                ref={fileInputRef}
+                accept=".csv"
+                onChange={handleCSVUpload}
+                className="hidden"
+              />
 
-          <button
-            onClick={() => exportProductsCSV(products, categories)}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-[#55B5F0]" />
-            <span>Export CSV</span>
-          </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
+              >
+                <Upload className="w-4 h-4 text-[#55B5F0]" />
+                <span>Import CSV</span>
+              </button>
 
-          <button
-            onClick={() => {
-              posAudio.playClick();
-              setIsCategoryModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#78C7F7] bg-[#B9E3FF]/30 hover:bg-[#B9E3FF]/50 text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
-          >
-            <Layers className="w-4 h-4 text-[#55B5F0]" />
-            <span>Categories ({categories.length})</span>
-          </button>
+              <button
+                onClick={() => exportProductsCSV(products, categories)}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D9EDFC] bg-white hover:bg-[#F2F9FF] text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-[#55B5F0]" />
+                <span>Export CSV</span>
+              </button>
 
-          <button
-            onClick={() => {
-              posAudio.playClick();
-              setEditingProduct(null);
-              setIsAddProductModalOpen(true);
-            }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#55B5F0] hover:bg-[#3FA6E8] text-white font-bold text-xs shadow-xs transition-all cursor-pointer active:scale-[0.98]"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add New Food Item</span>
-          </button>
+              <button
+                onClick={() => {
+                  posAudio.playClick();
+                  setIsCategoryModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#78C7F7] bg-[#B9E3FF]/30 hover:bg-[#B9E3FF]/50 text-[#18324A] font-bold text-xs transition-colors cursor-pointer"
+              >
+                <Layers className="w-4 h-4 text-[#55B5F0]" />
+                <span>Categories ({categories.length})</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  posAudio.playClick();
+                  setEditingProduct(null);
+                  setIsAddProductModalOpen(true);
+                }}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#55B5F0] hover:bg-[#3FA6E8] text-white font-bold text-xs shadow-xs transition-all cursor-pointer active:scale-[0.98]"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add New Food Item</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
+      {activeSection === 'combos' ? (
+        <ComboManagement
+          combos={combos}
+          products={products}
+          categories={categories}
+          settings={settings}
+          onSaveCombo={onSaveCombo}
+          onDeleteCombo={onDeleteCombo}
+        />
+      ) : (
+        <>
       {/* CSV Status Alert Banner */}
       {csvStatusMessage && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-[#22A06B] rounded-xl text-xs font-semibold flex items-center justify-between">
@@ -633,6 +687,8 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
           }
         }}
       />
+        </>
+      )}
     </div>
   );
 };

@@ -39,6 +39,7 @@ import { InvoiceModal } from '../pos/InvoiceModal';
 import { DeleteSalePinModal } from './DeleteSalePinModal';
 import { EditBillModal } from './EditBillModal';
 import { posAudio } from '../../utils/audio';
+import { expandInvoiceItemsForReporting } from '../../utils/comboUtils';
 
 interface DashboardProps {
   invoices: Invoice[];
@@ -125,18 +126,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
       (p) => p.trackStock && p.stockQty <= p.minStockAlert
     );
 
-    // Best-selling products (frequency across all invoices)
+    // Best-selling products (expanding combos so component item sales are counted accurately)
     const productSalesMap = new Map<string, { name: string; qty: number; revenue: number }>();
     invoices.forEach((inv) => {
-      inv.items.forEach((item) => {
-        const cur = productSalesMap.get(item.productId) || {
-          name: item.productName,
+      expandInvoiceItemsForReporting(inv.items, products, categories).forEach((sold) => {
+        const cur = productSalesMap.get(sold.productId) || {
+          name: sold.productName,
           qty: 0,
           revenue: 0
         };
-        cur.qty += item.quantity;
-        cur.revenue += item.unitPrice * item.quantity;
-        productSalesMap.set(item.productId, cur);
+        cur.qty += sold.qty;
+        cur.revenue += sold.revenue;
+        productSalesMap.set(sold.productId, cur);
       });
     });
 
@@ -155,7 +156,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       lowStockItems,
       bestSellers
     };
-  }, [todayInvoices, products, invoices]);
+  }, [todayInvoices, products, categories, invoices]);
 
   // Sales Trend chart data
   const trendData = useMemo(() => {

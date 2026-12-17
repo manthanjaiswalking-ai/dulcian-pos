@@ -198,5 +198,22 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
       profit: 60
     },
     expected: 'PERMISSION_DENIED'
+  },
+  {
+    id: 13,
+    name: 'Shadow Field Injection on Combo Create',
+    actor: { uid: 'owner-uid-1', email: 'owner@example.com', email_verified: true },
+    operation: 'create',
+    path: '/stores/owner-uid-1/combos/combo-ghost',
+    payload: {
+      id: 'combo-ghost',
+      ownerId: 'owner-uid-1',
+      name: 'Ghost Combo',
+      basePrice: 129,
+      isActive: true,
+      groups: [],
+      extraAdminFlag: true
+    },
+    expected: 'PERMISSION_DENIED'
   }
 ];

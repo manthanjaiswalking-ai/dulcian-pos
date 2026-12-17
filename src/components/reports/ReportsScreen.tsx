@@ -39,6 +39,7 @@ import {
   formatShortDateLabel
 } from '../../utils/dateFilter';
 import { exportSalesReportCSV } from '../../utils/csvExport';
+import { expandInvoiceItemsForReporting } from '../../utils/comboUtils';
 import { InvoiceModal } from '../pos/InvoiceModal';
 import { EditBillModal } from '../dashboard/EditBillModal';
 import { DeleteSalePinModal } from '../dashboard/DeleteSalePinModal';
@@ -145,29 +146,27 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       }
     });
 
-    // Product-wise sales
+    // Product-wise sales (expanding combo meals into individual item sales)
     const prodMap = new Map<
       string,
       { name: string; category: string; qty: number; revenue: number; cost: number; profit: number }
     >();
 
     rangeInvoices.forEach((inv) => {
-      inv.items.forEach((item) => {
-        const cur = prodMap.get(item.productId) || {
-          name: item.productName,
-          category: item.categoryName,
+      expandInvoiceItemsForReporting(inv.items, products, categories).forEach((sold) => {
+        const cur = prodMap.get(sold.productId) || {
+          name: sold.productName,
+          category: sold.categoryName,
           qty: 0,
           revenue: 0,
           cost: 0,
           profit: 0
         };
-        const rev = item.unitPrice * item.quantity;
-        const cst = (item.costPrice || 0) * item.quantity;
-        cur.qty += item.quantity;
-        cur.revenue += rev;
-        cur.cost += cst;
-        cur.profit += rev - cst;
-        prodMap.set(item.productId, cur);
+        cur.qty += sold.qty;
+        cur.revenue += sold.revenue;
+        cur.cost += sold.cost;
+        cur.profit += sold.revenue - sold.cost;
+        prodMap.set(sold.productId, cur);
       });
     });
 
@@ -201,7 +200,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       productSales,
       categorySales
     };
-  }, [invoices, expenses, dateRange, fromDate, toDate, todayStr]);
+  }, [invoices, expenses, products, categories, dateRange, fromDate, toDate, todayStr]);
 
   const visibleInvoiceIdSet = useMemo(
     () => new Set(filteredData.invoices.map((inv) => inv.id)),

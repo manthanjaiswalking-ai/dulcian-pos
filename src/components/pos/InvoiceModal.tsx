@@ -268,8 +268,29 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                                 Size: {item.selectedVariant.name}
                               </span>
                             )}
+                            {item.comboVariationName && (
+                              <span className="text-[11px] text-[#718096] block">
+                                Plan: {item.comboVariationName}
+                              </span>
+                            )}
+                            {item.isCombo && item.comboSelections && item.comboSelections.length > 0 && (
+                              <div className="mt-1 pl-2 border-l-2 border-[#D9EDFC] space-y-0.5">
+                                {item.comboSelections.map((sel, sIdx) => (
+                                  <span
+                                    key={`${sel.groupId}-${sel.productId}-${sIdx}`}
+                                    className="text-[11px] text-[#475569] block"
+                                  >
+                                    • {sel.quantity > 1 ? `${sel.quantity}× ` : ''}
+                                    {sel.productName}
+                                    {sel.extraCharge > 0
+                                      ? ` (+${formatCurrency(sel.extraCharge, settings.currency)} incl.)`
+                                      : ''}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                             {item.note && (
-                              <span className="text-[10px] italic text-[#55B5F0] block">
+                              <span className="text-[10px] italic text-[#55B5F0] block mt-0.5">
                                 Note: {item.note}
                               </span>
                             )}
@@ -465,6 +486,27 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                         {item.selectedVariant && (
                           <div className="text-[9px] text-neutral-600 pl-1">
                             • {item.selectedVariant.name}
+                          </div>
+                        )}
+                        {item.comboVariationName && (
+                          <div className="text-[9px] text-neutral-600 pl-1">
+                            • Plan: {item.comboVariationName}
+                          </div>
+                        )}
+                        {item.isCombo && item.comboSelections && item.comboSelections.length > 0 && (
+                          <div className="pl-2 space-y-0.5">
+                            {item.comboSelections.map((sel, sIdx) => (
+                              <div
+                                key={`${sel.groupId}-${sel.productId}-${sIdx}`}
+                                className="text-[9px] text-neutral-700"
+                              >
+                                - {sel.quantity > 1 ? `${sel.quantity}× ` : ''}
+                                {sel.productName}
+                                {sel.extraCharge > 0
+                                  ? ` (+${formatCurrency(sel.extraCharge, settings.currency)})`
+                                  : ''}
+                              </div>
+                            ))}
                           </div>
                         )}
                         {addons.map((addon, aIdx) => (

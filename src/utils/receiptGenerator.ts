@@ -173,7 +173,22 @@ export function buildPrintableInvoiceHTML(
           <td style="padding:8px 6px;${baseBorder}">
             <div style="font-weight:700;color:#18324A;">${escapeHtml(item.productName)}</div>
             ${item.selectedVariant ? `<div style="font-size:11px;color:#718096;">Size: ${escapeHtml(item.selectedVariant.name)}</div>` : ''}
-            ${item.note ? `<div style="font-size:10px;font-style:italic;color:#55B5F0;">Note: ${escapeHtml(item.note)}</div>` : ''}
+            ${item.comboVariationName ? `<div style="font-size:11px;color:#718096;">Plan: ${escapeHtml(item.comboVariationName)}</div>` : ''}
+            ${
+              item.isCombo && item.comboSelections && item.comboSelections.length > 0
+                ? `<div style="margin-top:3px;padding-left:8px;border-left:2px solid #D9EDFC;">${item.comboSelections
+                    .map(
+                      (sel) =>
+                        `<div style="font-size:11px;color:#475569;">• ${sel.quantity > 1 ? `${sel.quantity}× ` : ''}${escapeHtml(sel.productName)}${
+                          sel.extraCharge > 0
+                            ? ` (+${escapeHtml(formatCurrency(sel.extraCharge, settings.currency))} incl.)`
+                            : ''
+                        }</div>`
+                    )
+                    .join('')}</div>`
+                : ''
+            }
+            ${item.note ? `<div style="font-size:10px;font-style:italic;color:#55B5F0;margin-top:2px;">Note: ${escapeHtml(item.note)}</div>` : ''}
           </td>
           <td style="padding:8px 6px;${baseBorder}text-align:right;">${escapeHtml(formatCurrency(baseUnitPrice, settings.currency))}</td>
           <td style="padding:8px 6px;${baseBorder}text-align:center;font-weight:700;">${item.quantity}</td>
@@ -330,6 +345,21 @@ export function buildPrintableInvoiceHTML(
           <span style="min-width:58px;text-align:right;">${escapeHtml(formatCurrency(baseLineTotal, settings.currency))}</span>
         </div>
         ${item.selectedVariant ? `<div style="font-size:9px;color:#444;padding-left:4px;">• ${escapeHtml(item.selectedVariant.name)}</div>` : ''}
+        ${item.comboVariationName ? `<div style="font-size:9px;color:#444;padding-left:4px;">• Plan: ${escapeHtml(item.comboVariationName)}</div>` : ''}
+        ${
+          item.isCombo && item.comboSelections && item.comboSelections.length > 0
+            ? item.comboSelections
+                .map(
+                  (sel) =>
+                    `<div style="font-size:9px;color:#333;padding-left:8px;">- ${sel.quantity > 1 ? `${sel.quantity}× ` : ''}${escapeHtml(sel.productName)}${
+                      sel.extraCharge > 0
+                        ? ` (+${escapeHtml(formatCurrency(sel.extraCharge, settings.currency))})`
+                        : ''
+                    }</div>`
+                )
+                .join('')
+            : ''
+        }
         ${addonRowsHtml}
       </div>`;
     })
@@ -641,6 +671,32 @@ export function downloadInvoicePDF(
         doc.text(`Size: ${item.selectedVariant.name}`, 18, y);
         y += 4;
       }
+      if (item.comboVariationName) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`Plan: ${item.comboVariationName}`, 18, y);
+        y += 4;
+      }
+      if (item.isCombo && item.comboSelections && item.comboSelections.length > 0) {
+        item.comboSelections.forEach((sel) => {
+          if (y > 270) {
+            doc.addPage();
+            y = 18;
+          }
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(71, 85, 105);
+          const extraNote =
+            sel.extraCharge > 0 ? ` (+${formatPdfCurrency(sel.extraCharge, settings.currency)} incl.)` : '';
+          doc.text(
+            `  • ${sel.quantity > 1 ? `${sel.quantity}x ` : ''}${sel.productName}${extraNote}`,
+            18,
+            y
+          );
+          y += 3.8;
+        });
+      }
       if (item.selectedAddons && item.selectedAddons.length > 0) {
         item.selectedAddons.forEach((addon) => {
           if (y > 270) {
@@ -783,7 +839,12 @@ export function downloadInvoicePDF(
   const logoSpace = logoDataUrl ? logoH + 5 : 0;
   const extraDetailLines = invoice.items.reduce(
     (sum, item) =>
-      sum + (item.selectedVariant ? 1 : 0) + (item.selectedAddons ? item.selectedAddons.length : 0),
+      sum +
+      (item.selectedVariant ? 1 : 0) +
+      (item.comboVariationName ? 1 : 0) +
+      (item.comboSelections ? item.comboSelections.length : 0) +
+      (item.selectedAddons ? item.selectedAddons.length : 0) +
+      (item.note ? 1 : 0),
     0
   );
   const estHeight =
@@ -882,6 +943,28 @@ export function downloadInvoicePDF(
       doc.setFontSize(format === '58mm' ? 6.5 : 7);
       doc.text(`* ${item.selectedVariant.name}`, margin + 1.5, y);
       y += 3.1;
+      doc.setFontSize(format === '58mm' ? 7 : 8);
+    }
+
+    if (item.comboVariationName) {
+      doc.setFontSize(format === '58mm' ? 6.5 : 7);
+      doc.text(`* Plan: ${item.comboVariationName}`, margin + 1.5, y);
+      y += 3.1;
+      doc.setFontSize(format === '58mm' ? 7 : 8);
+    }
+
+    if (item.isCombo && item.comboSelections && item.comboSelections.length > 0) {
+      doc.setFontSize(format === '58mm' ? 6.5 : 7);
+      item.comboSelections.forEach((sel) => {
+        const extraLabel =
+          sel.extraCharge > 0 ? ` (+${formatPdfCurrency(sel.extraCharge, settings.currency)})` : '';
+        const selLines = doc.splitTextToSize(
+          `- ${sel.quantity > 1 ? `${sel.quantity}x ` : ''}${sel.productName}${extraLabel}`,
+          nameMax - 2
+        );
+        doc.text(selLines, margin + 1.5, y);
+        y += selLines.length * 3.1;
+      });
       doc.setFontSize(format === '58mm' ? 7 : 8);
     }
 
@@ -1005,10 +1088,29 @@ export function buildWhatsAppShareUrl(invoice: Invoice, settings: BusinessSettin
   const itemsList = invoice.items
     .map((item) => {
       const { baseLineTotal } = getCartItemPriceBreakdown(item);
-      const baseLine = `• ${item.productName}${item.selectedVariant ? ` (${item.selectedVariant.name})` : ''} x${item.quantity} = ${formatCurrency(
+      const variantOrPlanLabel = item.selectedVariant
+        ? ` (${item.selectedVariant.name})`
+        : item.comboVariationName
+          ? ` (${item.comboVariationName})`
+          : '';
+      const baseLine = `• ${item.productName}${variantOrPlanLabel} x${item.quantity} = ${formatCurrency(
         baseLineTotal,
         settings.currency
       )}`;
+      const comboLines =
+        item.isCombo && item.comboSelections && item.comboSelections.length > 0
+          ? '\n' +
+            item.comboSelections
+              .map(
+                (sel) =>
+                  `   • ${sel.quantity > 1 ? `${sel.quantity}× ` : ''}${sel.productName}${
+                    sel.extraCharge > 0
+                      ? ` (+${formatCurrency(sel.extraCharge, settings.currency)} incl.)`
+                      : ''
+                  }`
+              )
+              .join('\n')
+          : '';
       const addonLines =
         item.selectedAddons && item.selectedAddons.length > 0
           ? '\n' +
@@ -1022,7 +1124,7 @@ export function buildWhatsAppShareUrl(invoice: Invoice, settings: BusinessSettin
               )
               .join('\n')
           : '';
-      return baseLine + addonLines;
+      return baseLine + comboLines + addonLines;
     })
     .join('\n');
 
